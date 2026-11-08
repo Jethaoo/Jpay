@@ -3,7 +3,7 @@ name: Supabase Keep-Alive
 on:
   schedule:
     # Daily at 03:00 UTC (11:00 MYT) - resets the 7-day inactivity timer
-    - cron: "* * * * *"
+    - cron: "0 3 * * *"
   workflow_dispatch: {} # allow manual runs from the Actions tab
 
 permissions:

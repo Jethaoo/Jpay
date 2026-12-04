@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// --dart-define=SUPABASE_URL=https://PROJECT.supabase.co
 /// --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 abstract final class BackendConfig {
+  static const String d1ApiUrl = String.fromEnvironment('JPAY_D1_API_URL');
   static const String supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const String supabasePublishableKey = String.fromEnvironment(
     'SUPABASE_PUBLISHABLE_KEY',

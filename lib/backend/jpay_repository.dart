@@ -66,3 +66,19 @@ abstract interface class JpayRepository {
 
   Future<String?> createProfilePictureUrl(String? path);
 }
+
+abstract interface class GroupScopedExpenseShares {
+  Stream<List<ExpenseShareRecord>> watchGroupExpenseShares(String groupId);
+}
+
+extension JpayGroupExpenseShares on JpayRepository {
+  Stream<List<ExpenseShareRecord>> watchSharesForGroup(String groupId) {
+    final repository = this;
+    if (repository is GroupScopedExpenseShares) {
+      return (repository as GroupScopedExpenseShares).watchGroupExpenseShares(
+        groupId,
+      );
+    }
+    return watchAllExpenseShares();
+  }
+}

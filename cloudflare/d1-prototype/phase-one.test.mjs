@@ -102,6 +102,7 @@ test('rehearsal matches Postgres, preserves paid shares, and isolates users thro
   t.after(() => mf.dispose())
   const db = await mf.getD1Database('DB')
   await db.exec((await load('./schema.sql')).replaceAll('\n', ' '))
+  await db.exec((await load('./phase-two.sql')).replaceAll('\n', ' '))
   const historyRows = await pgCreate(pg, uuid(11), [{ friendId: history, baseAmount: '3.04' }])
   await pg.query('SELECT mark_expense_share_paid($1)', [historyRows[0].id])
   await pg.query('DELETE FROM group_friends WHERE id=$1', [history])
@@ -164,4 +165,121 @@ test('rehearsal matches Postgres, preserves paid shares, and isolates users thro
     (service_amount*100)::int AS service_cents,paid::int FROM expense_shares WHERE expense_id=$1
     ORDER BY source_index`, [newExpense])).rows
   assert.deepEqual(d1Shares, pgShares)
+})
+
+test('full API scopes group data, reconciles receipt writes, and handles expense retries', async t => {
+  const pg = await referenceDatabase()
+  t.after(() => pg.close())
+  const storageObjects = new Map()
+  const mf = new Miniflare({
+    modules: true, scriptPath: new URL('./worker.mjs', import.meta.url).pathname,
+    compatibilityDate: '2026-07-30', d1Databases: ['DB'],
+    bindings: { SUPABASE_URL: 'https://fixture.supabase.test', SUPABASE_PUBLISHABLE_KEY: 'fixture' },
+    outboundService: async request => {
+      const { pathname } = new URL(request.url)
+      const token = request.headers.get('Authorization')
+      if (pathname === '/auth/v1/user') {
+        if (token === 'Bearer expired') return Response.json({}, { status: 401 })
+        return Response.json({ id: token === 'Bearer owner' ? owner : outsider })
+      }
+      if (request.method === 'POST' && pathname.startsWith('/storage/v1/object/sign/')) {
+        const path = pathname.replace('/storage/v1/object/sign/', '')
+        if (storageObjects.has(path)) return Response.json({ signedURL: `/object/sign/${path}?token=fixture` })
+      } else if (request.method === 'POST' && pathname.startsWith('/storage/v1/object/')) {
+        const path = pathname.replace('/storage/v1/object/', '')
+        if (!storageObjects.has(path)) {
+          storageObjects.set(path, Buffer.from(await request.arrayBuffer()))
+          return Response.json({}, { status: 200 })
+        }
+      }
+      return Response.json({}, { status: 404 })
+    },
+  })
+  t.after(() => mf.dispose())
+  const db = await mf.getD1Database('DB')
+  for (const file of ['./schema.sql', './phase-two.sql']) await db.exec((await load(file)).replaceAll('\n',' '))
+  await importSnapshot(db, await readPostgresSnapshot(pg))
+  async function call(path, { method = 'GET', user = 'owner', body, binary } = {}) {
+    const headers = { Authorization: `Bearer ${user}` }
+    if (binary) Object.assign(headers, { 'Content-Length': binary.length,
+      'Content-Type': path.startsWith('avatars') ? 'image/jpeg' : 'image/png' })
+    const r = await mf.dispatchFetch(`http://prototype.test/v1/${path}`, {
+      method, headers, body: binary ?? (body === undefined ? undefined : JSON.stringify(body)),
+    })
+    return [r.status, await r.json()]
+  }
+  const post = (path, body, user) => call(path, { method: 'POST', user, body })
+  const put = (path, body) => call(path, { method: 'PUT', body })
+  const patch = (path, body) => call(path, { method: 'PATCH', body })
+  const newGroup = uuid(91)
+  const newExpense = uuid(92)
+  const proof = uuid(93)
+  const share = uuid(94)
+  const customCategory = uuid(95)
+  const photo = uuid(96)
+  const createRoute = `groups/${newGroup}/expenses/${newExpense}`
+  assert.equal((await call('groups', { user: 'expired' }))[0], 401)
+  assert.equal((await call('groups'))[1].length, 1)
+  assert.equal((await put(`groups/${newGroup}`, { name: 'New group' }))[0], 201)
+  assert.equal((await patch(`groups/${newGroup}`, { name: 'Renamed' }))[0], 200)
+  assert.equal((await post('categories', { id: customCategory, name: 'ÉPicerie' }))[0], 201)
+  assert(!(await call('categories', { user: 'outsider' }))[1].some(row => row.id === customCategory))
+  const [friendStatus, newFriend] = await post(`groups/${newGroup}/friends`, { id: uuid(97), name: 'Émilie' })
+  assert.equal(friendStatus, 201)
+  assert.equal((await call(`groups/${newGroup}/friends`, { user: 'outsider' }))[1].length, 0)
+  const [uploadStatus, file] = await call(`proofs/${newExpense}/upload/${proof}`, {
+    method: 'POST', binary: Buffer.from('fixture'),
+  })
+  assert.equal(uploadStatus, 201)
+  assert.equal(storageObjects.get(`expense-proofs/${file.path}`).toString(), 'fixture')
+  const request = {
+    requestId: uuid(98), title: 'Dinner', categoryId: customCategory, merchant: 'CAFÉ',
+    location: { label: 'Pavilion', address: 'Kuala Lumpur', latitude: 3.1, longitude: 101.7 },
+    taxPercent: '6.0000', servicePercent: '10.0000',
+    shares: [{ id: share, friendId: newFriend.id, description: '晚餐', baseAmount: '10.05' }],
+    attachments: [{ id: proof, storage_path: file.path, original_filename: 'proof.png',
+      mime_type: 'image/png', size_bytes: 7, ocr_status: 'reviewed', ocr_text: '收据 店铺', extracted_data: { merchant: 'CAFÉ' } }],
+  }
+  const [createStatus, created] = await post(createRoute, request)
+  assert.equal(createStatus, 201)
+  assert.deepEqual(await post(createRoute, request), [201, created])
+  assert.equal((await post(createRoute, { ...request, title: 'Conflicting retry' }))[0], 409)
+  const search = await post(`groups/${newGroup}/search`, { text: '收据', merchant: 'café', location: 'Kuala', hasProof: true,
+    categoryId: customCategory })
+  assert.equal(search[1][0].location_label, 'Pavilion')
+  assert.equal(search[1][0].attachment_count, 1)
+  assert.equal((await call(`groups/${newGroup}/shares`))[1].length, 1)
+  assert.equal((await call(`groups/${newGroup}/shares`, { user: 'outsider' }))[1].length, 0)
+  assert.equal((await call(`attachments/${proof}/link`))[0], 200)
+  assert.equal((await call(`attachments/${proof}/link`, { user: 'outsider' }))[0], 404)
+  assert.equal((await call(`proofs/${newExpense}/upload/${uuid(100)}`, {
+    user: 'outsider', method: 'POST', binary: Buffer.from('fixture'),
+  }))[0], 404)
+  const edit = { ...request, requestId: uuid(99), revision: 1, title: 'Edited',
+    shares: [{ ...request.shares[0], baseAmount: '18.05' }] }
+  const [edited, settled] = await Promise.all([
+    put(`expenses/${newExpense}`, edit),
+    post(`groups/${newGroup}/settle`, { friendName: 'émilie' }),
+  ])
+  assert.equal(edited[0], 200)
+  assert.equal(settled[0], 200)
+  assert.deepEqual(await put(`expenses/${newExpense}`, edit), edited)
+  const shares = (await call(`expenses/${newExpense}/shares`))[1]
+  assert.equal(shares[0].paid, true)
+  assert.equal(shares[0].base_amount, 18.05)
+  const missingPath = `${owner}/${newExpense}/${uuid(101)}.png`
+  assert.equal((await put(`expenses/${newExpense}`, { ...edit, requestId: uuid(102), revision: 2,
+    attachments: [{...request.attachments[0], id: uuid(101), storage_path: missingPath}] }))[0], 409)
+  assert.equal((await call(`attachments/${proof}/link`))[0], 200)
+  assert.equal((await call(`expenses/${newExpense}`))[1].revision, 2)
+  const [avatarStatus, avatar] = await call(`avatars/${photo}/upload`, { method: 'POST', binary: Buffer.from('fixture') })
+  assert.equal(avatarStatus, 201)
+  assert.equal((await patch('profile', { displayName: 'New name', photoPath: avatar.path }))[0], 200)
+  assert.equal((await call('profile'))[1].photo_path, avatar.path)
+  assert.equal((await call('profile/picture'))[0], 200)
+  assert.deepEqual(await call(`expenses/${newExpense}`, { method: 'DELETE', user: 'outsider' }), [200, { deleted: false }])
+  assert.equal((await call(`groups/${newGroup}`, { method: 'DELETE' }))[0], 200)
+  assert.equal((await call(`attachments/${proof}/link`))[0], 404)
+  assert.equal(await db.prepare('SELECT owner_id FROM storage_cleanup WHERE path=?').bind(file.path).first('owner_id'), owner)
+  assert(storageObjects.has(`expense-proofs/${file.path}`))
 })

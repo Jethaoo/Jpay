@@ -187,7 +187,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
-      final selectFriends = find.widgetWithText(FilledButton, 'Select');
+      final selectFriends = find.text('Select');
       await tester.ensureVisible(selectFriends);
       await tester.tap(selectFriends);
       await tester.pumpAndSettle();

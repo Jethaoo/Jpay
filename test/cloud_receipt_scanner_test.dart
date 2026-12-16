@@ -59,6 +59,15 @@ void main() {
         'Teh Tarik',
       ]);
       expect(result.items.last.amount, 6.4);
+      expect(result.items.last.quantity, 2);
+      expect(result.time, '13:05');
+      expect(result.currency, 'MYR');
+      expect(result.subtotal, 14.9);
+      expect(result.tax, isNull);
+      expect(result.discount, isNull);
+      expect(result.rounding, 0.0);
+      expect(result.paymentMethod, 'Cash');
+      expect(result.itemsTotal, 14.9);
       expect(result.script, 'cloud');
       expect(result.issues, isEmpty);
       expect(result.rawText, contains('TOTAL  14.90'));
@@ -107,7 +116,10 @@ void main() {
       final result = await scanner.scan('receipt.jpg');
 
       expect(sent.method, 'POST');
-      expect(sent.url.toString(), 'https://receipt.example.workers.dev/extract');
+      expect(
+        sent.url.toString(),
+        'https://receipt.example.workers.dev/extract',
+      );
       expect(sent.headers['Authorization'], 'Bearer test-token');
       final body = jsonDecode(sent.body) as Map<String, dynamic>;
       expect(body['image_base64'], base64Encode(_photo.bytes));

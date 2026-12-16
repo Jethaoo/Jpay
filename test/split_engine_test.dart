@@ -116,6 +116,22 @@ void main() {
       );
       expect(result.sharesCents, {'me': 51, 'ahmad': 50});
     });
+
+    test('quantity line splits by units per person', () {
+      // 3 drinks RM12: Me 1, Ahmad 2.
+      final result = SplitEngine.items(
+        participantIds: ['me', 'ahmad'],
+        items: const [
+          SplitItem(
+            amountCents: 1200,
+            assigneeIds: ['me', 'ahmad'],
+            assigneeWeights: {'me': 1, 'ahmad': 2},
+          ),
+        ],
+        totalCents: 1200,
+      );
+      expect(result.sharesCents, {'me': 400, 'ahmad': 800});
+    });
   });
 
   group('SplitEngine.custom', () {

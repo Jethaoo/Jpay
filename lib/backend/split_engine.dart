@@ -15,7 +15,16 @@ class SplitItem {
   /// Participant ids who shared this line. Empty means unassigned.
   final List<String> assigneeIds;
 
-  const SplitItem({required this.amountCents, this.assigneeIds = const []});
+  /// Optional per-assignee weights, e.g. units of a quantity line:
+  /// 3 drinks where Ahmad had 2 and Me had 1 -> {ahmad: 2, me: 1}.
+  /// Assignees without a weight count as 1.
+  final Map<String, num> assigneeWeights;
+
+  const SplitItem({
+    required this.amountCents,
+    this.assigneeIds = const [],
+    this.assigneeWeights = const {},
+  });
 }
 
 class SplitResult {
@@ -82,7 +91,7 @@ abstract final class SplitEngine {
         continue;
       }
       final shares = _allocate(item.amountCents, {
-        for (final id in assignees) id: 1,
+        for (final id in assignees) id: item.assigneeWeights[id] ?? 1,
       }, assignees);
       shares.forEach((id, cents) => subtotals[id] = subtotals[id]! + cents);
     }

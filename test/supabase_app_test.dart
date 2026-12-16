@@ -153,7 +153,7 @@ void main() {
     await auth.signIn(email: 'person@example.com', password: 'long-password');
     await tester.pumpAndSettle();
     expect(find.text('Log In'), findsNothing);
-    expect(find.text('New Group'), findsOneWidget);
+    expect(find.text('Scan receipt'), findsWidgets);
   });
 }
 

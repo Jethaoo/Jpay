@@ -7,6 +7,8 @@ import 'backend/backend_models.dart';
 import 'backend/d1_jpay_repository.dart';
 import 'backend/jpay_repository.dart';
 import 'network_status.dart';
+import 'receipt_inbox.dart';
+import 'scan_split_screen.dart';
 import 'services/jpay_auth_service.dart';
 import 'supabase_group_details_screen.dart';
 import 'supabase_profile_screen.dart';
@@ -35,12 +37,14 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
   final Set<String> _hiddenGroupIds = {};
   String _query = '';
   String? _profilePhotoUrl;
+  int _inboxCount = 0;
 
   @override
   void initState() {
     super.initState();
     _repository = widget.repository ?? _createRepository();
     _loadProfilePicture();
+    _loadInboxCount();
   }
 
   JpayRepository _createRepository() {
@@ -59,6 +63,38 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     }
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadInboxCount() async {
+    try {
+      final drafts = await ReceiptInbox.shared.list();
+      if (mounted) setState(() => _inboxCount = drafts.length);
+    } catch (_) {
+      // Inbox is best-effort on home; the inbox screen surfaces errors.
+    }
+  }
+
+  Future<void> _scanReceipt({bool forLater = false}) async {
+    await startScanSplit(
+      context,
+      repository: _repository,
+      inbox: ReceiptInbox.shared,
+      forLater: forLater,
+    );
+    await _loadInboxCount();
+  }
+
+  Future<void> _openInbox() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReceiptInboxScreen(
+          repository: _repository,
+          inbox: ReceiptInbox.shared,
+        ),
+      ),
+    );
+    await _loadInboxCount();
   }
 
   Future<void> _createGroup() async {
@@ -246,9 +282,9 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _createGroup,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('New Group'),
+        onPressed: () => _scanReceipt(),
+        icon: const Icon(Icons.document_scanner_outlined),
+        label: const Text('Scan receipt'),
       ),
       body: StreamBuilder<List<GroupRecord>>(
         stream: _repository.watchGroups(),
@@ -298,6 +334,48 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
               Row(
                 children: [
                   Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => _scanReceipt(),
+                      icon: const Icon(Icons.document_scanner_outlined),
+                      label: const Text('Scan receipt'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _scanReceipt(forLater: true),
+                      icon: const Icon(Icons.photo_camera_outlined),
+                      label: const Text('Snap for later'),
+                    ),
+                  ),
+                ],
+              ),
+              if (_inboxCount > 0) ...[
+                const SizedBox(height: 12),
+                AppSectionCard(
+                  onTap: _openInbox,
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.receipt_long_outlined,
+                        color: AppPalette.orange,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          '$_inboxCount receipt${_inboxCount == 1 ? '' : 's'} waiting to split',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
                     child: _SummaryCard(
                       title: 'Outstanding to you',
                       value: 'RM ${totalOwed.toStringAsFixed(2)}',
@@ -329,15 +407,20 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                       ),
                     ),
                   ),
-                  Text(
-                    _query.isEmpty
-                        ? 'Updated today'
-                        : '${visible.length} found',
-                    style: const TextStyle(
-                      color: AppPalette.secondaryLabel,
-                      fontSize: 12,
+                  if (_query.isEmpty)
+                    TextButton.icon(
+                      onPressed: _createGroup,
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('New group'),
+                    )
+                  else
+                    Text(
+                      '${visible.length} found',
+                      style: const TextStyle(
+                        color: AppPalette.secondaryLabel,
+                        fontSize: 12,
+                      ),
                     ),
-                  ),
                 ],
               ),
               const SizedBox(height: 12),

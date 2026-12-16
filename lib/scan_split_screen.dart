@@ -1,0 +1,1121 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:uuid/uuid.dart';
+
+import 'app_theme.dart';
+import 'backend/backend_models.dart';
+import 'backend/jpay_repository.dart';
+import 'backend/split_engine.dart';
+import 'network_status.dart';
+import 'receipt_inbox.dart';
+import 'services/receipt_scanner.dart';
+import 'widgets/app_ui.dart';
+
+const meParticipantId = 'me';
+
+String _rm(int cents) => 'RM ${(cents / 100).toStringAsFixed(2)}';
+
+/// Capture entry: camera and gallery as equal options, because receipts
+/// are often snapped quickly and split later.
+Future<void> startScanSplit(
+  BuildContext context, {
+  required JpayRepository repository,
+  required ReceiptInbox inbox,
+  bool forLater = false,
+}) async {
+  final source = await showModalBottomSheet<ImageSource>(
+    context: context,
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: const Text('Camera'),
+            onTap: () => Navigator.pop(context, ImageSource.camera),
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('Gallery'),
+            subtitle: const Text('Pick a receipt you snapped earlier'),
+            onTap: () => Navigator.pop(context, ImageSource.gallery),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (source == null || !context.mounted) return;
+  final picked = await ImagePicker().pickImage(source: source);
+  if (picked == null || !context.mounted) return;
+  final mimeType = picked.mimeType ?? _mimeFromPath(picked.path);
+  final draft = await inbox.add(sourcePath: picked.path, mimeType: mimeType);
+  if (!context.mounted) return;
+  if (forLater) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Saved to receipt inbox for later')),
+    );
+    return;
+  }
+  await Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) =>
+          ScanSplitScreen(repository: repository, inbox: inbox, draft: draft),
+    ),
+  );
+}
+
+String _mimeFromPath(String path) {
+  final lower = path.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
+
+/// Receipts waiting to be split.
+class ReceiptInboxScreen extends StatefulWidget {
+  final JpayRepository repository;
+  final ReceiptInbox inbox;
+
+  const ReceiptInboxScreen({
+    super.key,
+    required this.repository,
+    required this.inbox,
+  });
+
+  @override
+  State<ReceiptInboxScreen> createState() => _ReceiptInboxScreenState();
+}
+
+class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
+  late Future<List<ReceiptDraft>> _drafts;
+
+  @override
+  void initState() {
+    super.initState();
+    _drafts = widget.inbox.list();
+  }
+
+  void _reload() => setState(() => _drafts = widget.inbox.list());
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Receipt inbox')),
+      body: FutureBuilder<List<ReceiptDraft>>(
+        future: _drafts,
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final drafts = snapshot.data!;
+          if (drafts.isEmpty) {
+            return const AppEmptyState(
+              icon: Icons.receipt_long_outlined,
+              title: 'No receipts waiting',
+              message: 'Snap a receipt now and split it when you are free.',
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: drafts.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            itemBuilder: (context, index) {
+              final draft = drafts[index];
+              final extraction = draft.extraction;
+              return AppSectionCard(
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  leading: FutureBuilder<File>(
+                    future: widget.inbox.imageFile(draft),
+                    builder: (context, fileSnapshot) {
+                      final file = fileSnapshot.data;
+                      return ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: file == null
+                            ? const SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: Icon(Icons.receipt_outlined),
+                              )
+                            : Image.file(
+                                file,
+                                width: 48,
+                                height: 48,
+                                fit: BoxFit.cover,
+                              ),
+                      );
+                    },
+                  ),
+                  title: Text(
+                    extraction?.merchant.isNotEmpty == true
+                        ? extraction!.merchant
+                        : 'Unscanned receipt',
+                  ),
+                  subtitle: Text(
+                    [
+                      if (extraction?.total != null)
+                        _rm(toCents(extraction!.total!)),
+                      _dateLabel(draft.createdAt),
+                      if (extraction == null) 'tap to scan',
+                    ].join(' · '),
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Delete draft',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () async {
+                      await widget.inbox.delete(draft);
+                      _reload();
+                    },
+                  ),
+                  onTap: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ScanSplitScreen(
+                          repository: widget.repository,
+                          inbox: widget.inbox,
+                          draft: draft,
+                        ),
+                      ),
+                    );
+                    _reload();
+                  },
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+String _dateLabel(DateTime date) => '${date.day}/${date.month}/${date.year}';
+
+/// Review a scanned receipt and split it: Items | Equal | Custom.
+class ScanSplitScreen extends StatefulWidget {
+  final JpayRepository repository;
+  final ReceiptInbox inbox;
+  final ReceiptDraft draft;
+  final ReceiptScanner? scanner;
+
+  const ScanSplitScreen({
+    super.key,
+    required this.repository,
+    required this.inbox,
+    required this.draft,
+    this.scanner,
+  });
+
+  @override
+  State<ScanSplitScreen> createState() => _ScanSplitScreenState();
+}
+
+class _ScanSplitScreenState extends State<ScanSplitScreen> {
+  ReceiptExtraction? _extraction;
+  List<ReceiptItem> _items = const [];
+  List<GroupRecord> _groups = const [];
+  List<GroupFriendRecord> _friends = const [];
+  String? _groupId;
+  SplitMode _mode = SplitMode.items;
+  final Set<String> _participantIds = {meParticipantId};
+  Map<int, List<String>> _assignments = {};
+  String _paintId = meParticipantId;
+  final Map<String, TextEditingController> _customControllers = {};
+  final _merchantController = TextEditingController();
+  final _totalController = TextEditingController();
+  DateTime _date = DateTime.now();
+  bool _loading = true;
+  bool _scanning = false;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _mode = widget.draft.mode;
+    _assignments = {
+      for (final entry in widget.draft.assignments.entries)
+        entry.key: [...entry.value],
+    };
+    _participantIds.addAll(widget.draft.participantIds);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _merchantController.dispose();
+    _totalController.dispose();
+    for (final controller in _customControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      var extraction = widget.draft.extraction;
+      if (extraction == null) {
+        setState(() => _scanning = true);
+        final image = await widget.inbox.imageFile(widget.draft);
+        extraction = await (widget.scanner ?? ReceiptScanner.shared).scan(
+          image.path,
+        );
+        await widget.inbox.save(widget.draft.copyWith(extraction: extraction));
+      }
+      final groups = await widget.repository.watchGroups().first;
+      if (!mounted) return;
+      setState(() {
+        _extraction = extraction;
+        _items = [...extraction!.items];
+        _groups = groups;
+        _merchantController.text = extraction.merchant;
+        _totalController.text = extraction.total?.toStringAsFixed(2) ?? '';
+        _date = extraction.date ?? DateTime.now();
+        if (_items.isEmpty) _mode = SplitMode.equal;
+        _scanning = false;
+      });
+      final initialGroup = groups.any((g) => g.id == widget.draft.groupId)
+          ? widget.draft.groupId
+          : (groups.isEmpty ? null : groups.first.id);
+      if (initialGroup != null) await _selectGroup(initialGroup);
+      if (mounted) setState(() => _loading = false);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _scanning = false;
+        _error = networkAwareErrorMessage(error, action: 'scan this receipt');
+      });
+    }
+  }
+
+  Future<void> _selectGroup(String groupId) async {
+    final friends = await widget.repository.watchFriends(groupId).first;
+    if (!mounted) return;
+    setState(() {
+      _groupId = groupId;
+      _friends = friends;
+      final validIds = {meParticipantId, ...friends.map((f) => f.id)};
+      _participantIds.removeWhere((id) => !validIds.contains(id));
+      if (_participantIds.length == 1 && friends.isNotEmpty) {
+        _participantIds.addAll(friends.map((f) => f.id));
+      }
+      _assignments = {
+        for (final entry in _assignments.entries)
+          entry.key: entry.value.where(validIds.contains).toList(),
+      };
+      if (!_participantIds.contains(_paintId)) _paintId = meParticipantId;
+    });
+  }
+
+  List<String> get _orderedParticipantIds => [
+    if (_participantIds.contains(meParticipantId)) meParticipantId,
+    for (final friend in _friends)
+      if (_participantIds.contains(friend.id)) friend.id,
+  ];
+
+  String _nameOf(String participantId) {
+    if (participantId == meParticipantId) return 'Me';
+    for (final friend in _friends) {
+      if (friend.id == participantId) return friend.name;
+    }
+    return participantId;
+  }
+
+  int get _totalCents =>
+      toCents(double.tryParse(_totalController.text.trim()) ?? 0);
+
+  int get _extrasCents => toCents(_extraction?.extrasTotal ?? 0);
+
+  SplitResult get _result {
+    final participants = _orderedParticipantIds;
+    return switch (_mode) {
+      SplitMode.items => SplitEngine.items(
+        participantIds: participants,
+        items: [
+          for (var i = 0; i < _items.length; i++)
+            SplitItem(
+              amountCents: toCents(_items[i].amount ?? 0),
+              assigneeIds: _assignments[i] ?? const [],
+            ),
+        ],
+        extrasCents: _extrasCents,
+        totalCents: _totalCents,
+      ),
+      SplitMode.equal => SplitEngine.equal(
+        totalCents: _totalCents,
+        participantIds: participants,
+      ),
+      SplitMode.custom => SplitEngine.custom(
+        totalCents: _totalCents,
+        participantIds: participants,
+        amountsCents: {
+          for (final id in participants)
+            id: toCents(
+              double.tryParse(_customControllers[id]?.text.trim() ?? '') ?? 0,
+            ),
+        },
+      ),
+    };
+  }
+
+  String? get _saveBlocker {
+    if (_groupId == null) return 'Pick a group first';
+    if (_totalCents <= 0) return 'Enter the receipt total';
+    final result = _result;
+    if (_mode == SplitMode.items && result.unassignedItemIndexes.isNotEmpty) {
+      return '${result.unassignedItemIndexes.length} item(s) not assigned yet';
+    }
+    if (result.remainingCents != 0) {
+      return result.remainingCents > 0
+          ? '${_rm(result.remainingCents)} still to allocate'
+          : '${_rm(-result.remainingCents)} over the total';
+    }
+    final friendShares = result.sharesCents.entries.where(
+      (entry) => entry.key != meParticipantId && entry.value > 0,
+    );
+    if (friendShares.isEmpty) return 'Add at least one friend to the split';
+    return null;
+  }
+
+  ReceiptExtraction _currentExtraction() => _extraction!.copyWith(
+    merchant: _merchantController.text.trim(),
+    total: _totalCents / 100,
+    date: _date,
+    items: _items,
+    itemAssignments: _mode == SplitMode.items ? _assignments : const {},
+  );
+
+  Future<void> _saveForLater() async {
+    await widget.inbox.save(
+      widget.draft.copyWith(
+        extraction: _extraction == null ? null : _currentExtraction(),
+        groupId: _groupId,
+        mode: _mode,
+        participantIds: _orderedParticipantIds,
+        assignments: _assignments,
+        customAmountsCents: {
+          for (final entry in _customControllers.entries)
+            entry.key: toCents(double.tryParse(entry.value.text.trim()) ?? 0),
+        },
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Saved to receipt inbox')));
+    Navigator.pop(context);
+  }
+
+  Future<void> _save() async {
+    final blocker = _saveBlocker;
+    if (blocker != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(blocker)));
+      return;
+    }
+    setState(() => _saving = true);
+    final expenseId = const Uuid().v4();
+    final attachmentId = const Uuid().v4();
+    String? uploadedPath;
+    try {
+      final image = await widget.inbox.imageFile(widget.draft);
+      final bytes = await image.readAsBytes();
+      final extension = switch (widget.draft.mimeType) {
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        _ => 'jpg',
+      };
+      uploadedPath = await widget.repository.uploadExpenseProof(
+        expenseId: expenseId,
+        attachmentId: attachmentId,
+        extension: extension,
+        mimeType: widget.draft.mimeType,
+        bytes: bytes,
+      );
+      final extraction = _currentExtraction();
+      final result = _result;
+      final shares = <ExpenseShareDraft>[];
+      for (final entry in result.sharesCents.entries) {
+        if (entry.key == meParticipantId || entry.value <= 0) continue;
+        final sharedItems = <String>[
+          for (var i = 0; i < _items.length; i++)
+            if ((_assignments[i] ?? const []).contains(entry.key))
+              _items[i].description,
+        ];
+        shares.add(
+          ExpenseShareDraft(
+            friendId: entry.key,
+            friendName: _nameOf(entry.key),
+            description: _mode == SplitMode.items ? sharedItems.join(', ') : '',
+            baseAmount: entry.value / 100,
+          ),
+        );
+      }
+      final categories = await widget.repository.watchExpenseCategories().first;
+      String? categoryId;
+      for (final category in categories) {
+        final name = category.name.toLowerCase();
+        if (name.contains('food') || name.contains('dining')) {
+          categoryId = category.id;
+          break;
+        }
+      }
+      final merchant = _merchantController.text.trim();
+      await widget.repository.createExpense(
+        _groupId!,
+        ExpenseDraft(
+          id: expenseId,
+          title: merchant.isEmpty ? 'Receipt ${_dateLabel(_date)}' : merchant,
+          merchant: merchant,
+          categoryId: categoryId,
+          receiptTotal: _totalCents / 100,
+          attachments: [
+            ExpenseAttachmentDraft(
+              id: attachmentId,
+              storagePath: uploadedPath,
+              originalFilename: widget.draft.imageFileName,
+              mimeType: widget.draft.mimeType,
+              sizeBytes: bytes.length,
+              sortOrder: 0,
+              extraction: extraction,
+            ),
+          ],
+          expenseDate: _date,
+          shares: shares,
+        ),
+      );
+      await widget.inbox.delete(widget.draft);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Split saved · ${shares.length} friend(s) owe ${_rm(shares.fold(0, (sum, s) => sum + toCents(s.baseAmount)))}',
+          ),
+        ),
+      );
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (uploadedPath != null) {
+        try {
+          await widget.repository.deleteExpenseProofs([uploadedPath]);
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            networkAwareErrorMessage(error, action: 'save this split'),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _addFriend() async {
+    if (_groupId == null) return;
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Add friend'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(hintText: 'Name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty || !mounted) return;
+    try {
+      final friend = await widget.repository.addFriend(_groupId!, name);
+      await _selectGroup(_groupId!);
+      if (mounted) setState(() => _participantIds.add(friend.id));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(networkAwareErrorMessage(error, action: 'add friend')),
+        ),
+      );
+    }
+  }
+
+  Future<void> _editItem(int index) async {
+    final item = _items[index];
+    final nameController = TextEditingController(text: item.description);
+    final amountController = TextEditingController(
+      text: item.amount?.toStringAsFixed(2) ?? '',
+    );
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Edit item'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              decoration: const InputDecoration(labelText: 'Item'),
+            ),
+            TextField(
+              controller: amountController,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(labelText: 'Amount (RM)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (saved != true || !mounted) return;
+    setState(() {
+      _items = [..._items];
+      _items[index] = ReceiptItem(
+        description: nameController.text.trim(),
+        amount: double.tryParse(amountController.text.trim()),
+        quantity: item.quantity,
+      );
+    });
+  }
+
+  void _toggleAssignment(int itemIndex, String participantId) {
+    setState(() {
+      final current = [...(_assignments[itemIndex] ?? const <String>[])];
+      if (current.contains(participantId)) {
+        current.remove(participantId);
+      } else {
+        current.add(participantId);
+      }
+      _assignments = {..._assignments, itemIndex: current};
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading || _scanning) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Scan & split')),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text(_scanning ? 'Reading your receipt…' : 'Loading…'),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_error != null || _extraction == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Scan & split')),
+        body: AppEmptyState(
+          icon: Icons.receipt_long_outlined,
+          title: 'Could not scan this receipt',
+          message: _error ?? 'The receipt is safe in your inbox.',
+          actionLabel: 'Back to inbox',
+          onAction: () => Navigator.pop(context),
+        ),
+      );
+    }
+
+    final extraction = _extraction!;
+    final result = _result;
+    final itemsTotalCents = _items.fold(
+      0,
+      (sum, item) => sum + toCents(item.amount ?? 0),
+    );
+    final reconciliationGap = _totalCents - itemsTotalCents - _extrasCents;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Review & split'),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : _saveForLater,
+            child: const Text('Save for later'),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          if (extraction.issues.isNotEmpty)
+            _Banner(
+              icon: Icons.warning_amber_rounded,
+              color: AppPalette.orange,
+              text: extraction.issues.join('\n'),
+            ),
+          if (_mode == SplitMode.items &&
+              _items.isNotEmpty &&
+              reconciliationGap.abs() > 1)
+            _Banner(
+              icon: Icons.info_outline,
+              color: AppPalette.cyan,
+              text:
+                  'Items + extras differ from the total by ${_rm(reconciliationGap.abs())}. '
+                  'The difference is spread proportionally so shares still add up.',
+            ),
+          AppSectionCard(
+            child: Column(
+              children: [
+                TextField(
+                  controller: _merchantController,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Merchant'),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _totalController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Total (RM)',
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _date,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime.now().add(
+                              const Duration(days: 1),
+                            ),
+                          );
+                          if (picked != null && mounted) {
+                            setState(() => _date = picked);
+                          }
+                        },
+                        icon: const Icon(Icons.calendar_today_outlined),
+                        label: Text(_dateLabel(_date)),
+                      ),
+                    ),
+                  ],
+                ),
+                if (extraction.extrasTotal != 0) ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Extras: ${_extrasLabel(extraction)} — spread proportionally',
+                      style: const TextStyle(
+                        color: AppPalette.secondaryLabel,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _groupPicker(),
+          const SizedBox(height: 16),
+          _participantsSection(),
+          const SizedBox(height: 16),
+          SegmentedButton<SplitMode>(
+            segments: const [
+              ButtonSegment(value: SplitMode.items, label: Text('Items')),
+              ButtonSegment(value: SplitMode.equal, label: Text('Equal')),
+              ButtonSegment(value: SplitMode.custom, label: Text('Custom')),
+            ],
+            selected: {_mode},
+            onSelectionChanged: (selection) =>
+                setState(() => _mode = selection.first),
+          ),
+          const SizedBox(height: 16),
+          if (_mode == SplitMode.items) _itemsSection(result),
+          if (_mode == SplitMode.equal) _equalSection(result),
+          if (_mode == SplitMode.custom) _customSection(result),
+        ],
+      ),
+      bottomNavigationBar: _summaryBar(result),
+    );
+  }
+
+  String _extrasLabel(ReceiptExtraction extraction) {
+    final parts = <String>[
+      if ((extraction.tax ?? 0) != 0) 'tax ${_rm(toCents(extraction.tax!))}',
+      if ((extraction.serviceCharge ?? 0) != 0)
+        'service ${_rm(toCents(extraction.serviceCharge!))}',
+      if ((extraction.discount ?? 0) != 0)
+        'discount -${_rm(toCents(extraction.discount!))}',
+      if ((extraction.rounding ?? 0) != 0)
+        'rounding ${_rm(toCents(extraction.rounding!))}',
+    ];
+    return parts.join(' · ');
+  }
+
+  Widget _groupPicker() {
+    if (_groups.isEmpty) {
+      return const _Banner(
+        icon: Icons.group_outlined,
+        color: AppPalette.orange,
+        text:
+            'Create a group on the home screen first, then come back — '
+            'this receipt stays in your inbox.',
+      );
+    }
+    return AppSectionCard(
+      child: Row(
+        children: [
+          const Icon(Icons.group_outlined, size: 20),
+          const SizedBox(width: 12),
+          const Text('Group'),
+          const SizedBox(width: 16),
+          Expanded(
+            child: DropdownButton<String>(
+              value: _groupId,
+              isExpanded: true,
+              underline: const SizedBox.shrink(),
+              items: [
+                for (final group in _groups)
+                  DropdownMenuItem(value: group.id, child: Text(group.name)),
+              ],
+              onChanged: (groupId) {
+                if (groupId != null) _selectGroup(groupId);
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _participantsSection() {
+    return AppSectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Who is splitting?',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _participantChip(meParticipantId, 'Me'),
+              for (final friend in _friends)
+                _participantChip(friend.id, friend.name),
+              ActionChip(
+                avatar: const Icon(Icons.add, size: 16),
+                label: const Text('Add friend'),
+                onPressed: _groupId == null ? null : _addFriend,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _participantChip(String id, String name) {
+    final selected = _participantIds.contains(id);
+    return FilterChip(
+      label: Text(name),
+      selected: selected,
+      onSelected: (value) {
+        setState(() {
+          if (value) {
+            _participantIds.add(id);
+          } else if (id != meParticipantId) {
+            _participantIds.remove(id);
+            _assignments = {
+              for (final entry in _assignments.entries)
+                entry.key: entry.value.where((p) => p != id).toList(),
+            };
+            if (_paintId == id) _paintId = meParticipantId;
+          }
+        });
+      },
+    );
+  }
+
+  Widget _itemsSection(SplitResult result) {
+    if (_items.isEmpty) {
+      return const AppEmptyState(
+        icon: Icons.receipt_outlined,
+        title: 'No items read',
+        message: 'Use Equal or Custom mode for this receipt.',
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Tap items for:',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final id in _orderedParticipantIds)
+              ChoiceChip(
+                label: Text(_nameOf(id)),
+                selected: _paintId == id,
+                onSelected: (_) => setState(() => _paintId = id),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            TextButton(
+              onPressed: () => setState(() {
+                _assignments = {
+                  for (var i = 0; i < _items.length; i++)
+                    i: _orderedParticipantIds,
+                };
+              }),
+              child: const Text('Everything shared'),
+            ),
+            TextButton(
+              onPressed: () => setState(() => _assignments = {}),
+              child: const Text('Clear'),
+            ),
+          ],
+        ),
+        for (var i = 0; i < _items.length; i++) _itemRow(i, result),
+      ],
+    );
+  }
+
+  Widget _itemRow(int index, SplitResult result) {
+    final item = _items[index];
+    final assignees = _assignments[index] ?? const <String>[];
+    final unassigned = assignees.isEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: AppSectionCard(
+        color: unassigned ? AppPalette.redContainer : null,
+        onTap: () => _toggleAssignment(index, _paintId),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    [
+                      if (item.quantity != null && item.quantity != 1)
+                        '${_qtyLabel(item.quantity!)}×',
+                      item.description,
+                    ].join(' '),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                Text(_rm(toCents(item.amount ?? 0))),
+                IconButton(
+                  tooltip: 'Edit item',
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  onPressed: () => _editItem(index),
+                ),
+              ],
+            ),
+            if (unassigned)
+              const Text(
+                'Not assigned yet',
+                style: TextStyle(color: AppPalette.red, fontSize: 12),
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final id in assignees)
+                    InputChip(
+                      label: Text(_nameOf(id)),
+                      onDeleted: () => _toggleAssignment(index, id),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _qtyLabel(double quantity) => quantity == quantity.roundToDouble()
+      ? quantity.toInt().toString()
+      : quantity.toString();
+
+  Widget _equalSection(SplitResult result) {
+    return AppSectionCard(
+      child: Column(
+        children: [
+          for (final id in _orderedParticipantIds)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(_nameOf(id)),
+              trailing: Text(_rm(result.sharesCents[id] ?? 0)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _customSection(SplitResult result) {
+    for (final id in _orderedParticipantIds) {
+      _customControllers.putIfAbsent(id, () {
+        final saved = widget.draft.customAmountsCents[id];
+        return TextEditingController(
+          text: saved == null ? '' : (saved / 100).toStringAsFixed(2),
+        );
+      });
+    }
+    return AppSectionCard(
+      child: Column(
+        children: [
+          for (final id in _orderedParticipantIds)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                children: [
+                  Expanded(child: Text(_nameOf(id))),
+                  SizedBox(
+                    width: 130,
+                    child: TextField(
+                      controller: _customControllers[id],
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'RM',
+                        isDense: true,
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              result.remainingCents == 0
+                  ? 'Fully allocated'
+                  : result.remainingCents > 0
+                  ? '${_rm(result.remainingCents)} remaining to allocate'
+                  : '${_rm(-result.remainingCents)} over the total',
+              style: TextStyle(
+                color: result.remainingCents == 0
+                    ? AppPalette.green
+                    : AppPalette.orange,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _summaryBar(SplitResult result) {
+    final blocker = _saveBlocker;
+    return SafeArea(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        decoration: const BoxDecoration(
+          color: AppPalette.surface,
+          border: Border(top: BorderSide(color: AppPalette.separator)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                for (final id in _orderedParticipantIds)
+                  Text(
+                    '${_nameOf(id)} ${_rm(result.sharesCents[id] ?? 0)}',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _saving ? null : _save,
+                child: Text(_saving ? 'Saving…' : blocker ?? 'Save split'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String text;
+
+  const _Banner({required this.icon, required this.color, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 18),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+        ],
+      ),
+    );
+  }
+}

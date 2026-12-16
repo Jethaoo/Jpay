@@ -308,16 +308,20 @@ class ReceiptExtraction {
       (tax ?? 0) + (serviceCharge ?? 0) - (discount ?? 0) + (rounding ?? 0);
 
   ReceiptExtraction copyWith({
+    String? merchant,
+    double? total,
+    DateTime? date,
+    List<ReceiptItem>? items,
     Map<int, List<String>>? itemAssignments,
     List<String>? issues,
   }) => ReceiptExtraction(
     rawText: rawText,
-    merchant: merchant,
-    total: total,
-    date: date,
+    merchant: merchant ?? this.merchant,
+    total: total ?? this.total,
+    date: date ?? this.date,
     time: time,
     currency: currency,
-    items: items,
+    items: items ?? this.items,
     subtotal: subtotal,
     tax: tax,
     serviceCharge: serviceCharge,

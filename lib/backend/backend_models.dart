@@ -11,7 +11,7 @@ class GroupRecord {
     required this.createdAt,
   });
 
-  factory GroupRecord.fromSupabase(Map<String, dynamic> json) {
+  factory GroupRecord.fromJson(Map<String, dynamic> json) {
     return GroupRecord(
       id: json['id'] as String,
       name: json['name'] as String,
@@ -32,7 +32,7 @@ class GroupFriendRecord {
     required this.name,
   });
 
-  factory GroupFriendRecord.fromSupabase(Map<String, dynamic> json) {
+  factory GroupFriendRecord.fromJson(Map<String, dynamic> json) {
     return GroupFriendRecord(
       id: json['id'] as String,
       groupId: json['group_id'] as String,
@@ -82,7 +82,7 @@ class ExpenseRecord {
     this.revision,
   });
 
-  factory ExpenseRecord.fromSupabase(Map<String, dynamic> json) {
+  factory ExpenseRecord.fromJson(Map<String, dynamic> json) {
     return ExpenseRecord(
       id: json['id'] as String,
       groupId: json['group_id'] as String,
@@ -125,7 +125,7 @@ class ExpenseCategoryRecord {
     required this.isActive,
   });
 
-  factory ExpenseCategoryRecord.fromSupabase(Map<String, dynamic> json) {
+  factory ExpenseCategoryRecord.fromJson(Map<String, dynamic> json) {
     return ExpenseCategoryRecord(
       id: json['id'] as String,
       name: json['name'] as String,
@@ -315,7 +315,7 @@ class ExpenseAttachmentRecord {
     this.extraction,
   });
 
-  factory ExpenseAttachmentRecord.fromSupabase(Map<String, dynamic> json) {
+  factory ExpenseAttachmentRecord.fromJson(Map<String, dynamic> json) {
     final extracted = json['extracted_data'];
     return ExpenseAttachmentRecord(
       id: json['id'] as String,
@@ -462,7 +462,7 @@ class ExpenseShareRecord {
     required this.paidAt,
   });
 
-  factory ExpenseShareRecord.fromSupabase(Map<String, dynamic> json) {
+  factory ExpenseShareRecord.fromJson(Map<String, dynamic> json) {
     final paidAt = json['paid_at'] as String?;
     return ExpenseShareRecord(
       id: json['id'] as String,
@@ -547,7 +547,7 @@ class ProfileRecord {
     required this.photoPath,
   });
 
-  factory ProfileRecord.fromSupabase(Map<String, dynamic> json) {
+  factory ProfileRecord.fromJson(Map<String, dynamic> json) {
     return ProfileRecord(
       id: json['id'] as String,
       displayName: json['display_name'] as String? ?? '',

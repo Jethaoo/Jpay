@@ -3,9 +3,8 @@ import 'package:jpay/backend/backend_models.dart';
 import 'package:jpay/backend/backend_config.dart';
 
 void main() {
-  test('Supabase requires compile-time public project credentials', () {
-    expect(BackendConfig.hasSupabaseCredentials, isFalse);
-    expect(BackendConfig.isSupabaseReady, isFalse);
+  test('D1 API URL comes from compile-time defines', () {
+    expect(BackendConfig.hasD1ApiUrl, BackendConfig.d1ApiUrl.isNotEmpty);
   });
 
   test('expense share draft produces the RPC payload', () {
@@ -26,8 +25,8 @@ void main() {
     });
   });
 
-  test('Supabase group rows map to backend models', () {
-    final group = GroupRecord.fromSupabase({
+  test('D1 group rows map to backend models', () {
+    final group = GroupRecord.fromJson({
       'id': 'group-id',
       'name': 'Penang trip',
       'total_owed': 42.35,
@@ -41,7 +40,7 @@ void main() {
   });
 
   test('enriched expense rows map proof and location metadata', () {
-    final expense = ExpenseRecord.fromSupabase({
+    final expense = ExpenseRecord.fromJson({
       'id': 'expense-id',
       'group_id': 'group-id',
       'title': 'Dinner',
@@ -66,7 +65,7 @@ void main() {
   });
 
   test('expense query matches metadata and proof state', () {
-    final expense = ExpenseRecord.fromSupabase({
+    final expense = ExpenseRecord.fromJson({
       'id': 'expense-id',
       'group_id': 'group-id',
       'title': 'Groceries',

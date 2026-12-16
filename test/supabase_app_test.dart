@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jpay/app_theme.dart';
+import 'package:jpay/backend/backend_models.dart';
+import 'package:jpay/backend/jpay_repository.dart';
 import 'package:jpay/services/jpay_auth_service.dart';
 import 'package:jpay/supabase_app.dart';
 
@@ -10,29 +12,52 @@ class _FakeAuthService implements JpayAuthService {
   final controller = StreamController<JpayAuthState>.broadcast();
   bool activeSession = false;
   String? signedInEmail;
-  String? resetEmail;
-  String? resetRedirect;
-  String? updatedPassword;
+  String? setupEmail;
+  String? setupCode;
   bool signedOut = false;
 
   @override
   bool get hasActiveSession => activeSession;
 
   @override
+  String? get accessToken => activeSession ? 'fake-token' : null;
+
+  @override
+  String? get currentEmail => activeSession ? 'person@example.com' : null;
+
+  @override
   Stream<JpayAuthState> get onAuthStateChange => controller.stream;
 
   @override
-  Future<void> sendPasswordReset({
-    required String email,
-    required String redirectTo,
-  }) async {
-    resetEmail = email;
-    resetRedirect = redirectTo;
-  }
+  Future<void> restoreSession() async {}
 
   @override
   Future<void> signIn({required String email, required String password}) async {
     signedInEmail = email;
+    activeSession = true;
+    controller.add(
+      const JpayAuthState(
+        event: JpayAuthEvent.sessionChanged,
+        hasSession: true,
+      ),
+    );
+  }
+
+  @override
+  Future<void> setPassword({
+    required String email,
+    required String password,
+    required String code,
+  }) async {
+    setupEmail = email;
+    setupCode = code;
+    activeSession = true;
+    controller.add(
+      const JpayAuthState(
+        event: JpayAuthEvent.sessionChanged,
+        hasSession: true,
+      ),
+    );
   }
 
   @override
@@ -45,31 +70,13 @@ class _FakeAuthService implements JpayAuthService {
   }
 
   @override
-  Future<void> updatePassword(String password) async {
-    updatedPassword = password;
-  }
+  Future<void> onUnauthorized() => signOut();
 
   Future<void> dispose() => controller.close();
 }
 
 void main() {
-  testWidgets(
-    'active login screen requests the migrated Supabase credentials',
-    (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(theme: AppTheme.dark, home: const SupabaseLoginScreen()),
-      );
-
-      expect(find.text('Jpay'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Email'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Password'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Log In'), findsOneWidget);
-      expect(find.text('Create new Account'), findsNothing);
-      expect(find.text('Forgot password?'), findsNothing);
-    },
-  );
-
-  testWidgets('feature-gated recovery sends a generic confirmation', (
+  testWidgets('login screen shows Cloudflare sign-in and setup code entry', (
     tester,
   ) async {
     final auth = _FakeAuthService();
@@ -77,32 +84,57 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
-        home: SupabaseLoginScreen(
-          authService: auth,
-          passwordRecoveryEnabled: true,
-        ),
+        home: SupabaseLoginScreen(authService: auth),
       ),
     );
 
-    await tester.tap(find.text('Forgot password?'));
+    expect(find.text('Jpay'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Email'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Password'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Log In'), findsOneWidget);
+    expect(find.text('Have a setup code?'), findsOneWidget);
+    expect(find.textContaining('Cloudflare'), findsOneWidget);
+  });
+
+  testWidgets('setup code sheet sets a password and signs in', (tester) async {
+    final auth = _FakeAuthService();
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: SupabaseLoginScreen(authService: auth),
+      ),
+    );
+
+    await tester.tap(find.text('Have a setup code?'));
     await tester.pumpAndSettle();
+    expect(find.text('Set your password'), findsOneWidget);
+
     await tester.enterText(
       find.widgetWithText(TextField, 'Email').last,
       'person@example.com',
     );
-    await tester.tap(find.text('Send reset link'));
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Setup code'),
+      'a' * 64,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'New password'),
+      'long-enough-password',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Confirm password'),
+      'long-enough-password',
+    );
+    await tester.tap(find.text('Set password and sign in'));
     await tester.pumpAndSettle();
 
-    expect(auth.resetEmail, 'person@example.com');
-    expect(auth.resetRedirect, 'com.example.jpay://reset-callback/');
-    expect(find.text('Check your email'), findsOneWidget);
-    expect(
-      find.textContaining('If an account exists for that address'),
-      findsOneWidget,
-    );
+    expect(auth.setupEmail, 'person@example.com');
+    expect(auth.setupCode, 'a' * 64);
+    expect(auth.activeSession, isTrue);
   });
 
-  testWidgets('recovery auth event opens the new-password screen', (
+  testWidgets('auth gate switches between login and home on session change', (
     tester,
   ) async {
     final auth = _FakeAuthService();
@@ -110,62 +142,29 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
-        home: SupabaseAuthGate(authService: auth),
+        home: SupabaseAuthGate(
+          authService: auth,
+          repository: _FakeRepository(),
+        ),
       ),
     );
     expect(find.text('Log In'), findsOneWidget);
 
-    auth.activeSession = true;
-    auth.controller.add(
-      const JpayAuthState(
-        event: JpayAuthEvent.passwordRecovery,
-        hasSession: true,
-      ),
-    );
+    await auth.signIn(email: 'person@example.com', password: 'long-password');
     await tester.pumpAndSettle();
-
-    expect(find.text('Choose a new password'), findsOneWidget);
-    expect(find.widgetWithText(TextField, 'New password'), findsOneWidget);
-    expect(find.widgetWithText(TextField, 'Confirm password'), findsOneWidget);
+    expect(find.text('Log In'), findsNothing);
+    expect(find.text('New Group'), findsOneWidget);
   });
+}
 
-  testWidgets('new-password screen validates and updates the password', (
-    tester,
-  ) async {
-    final auth = _FakeAuthService();
-    addTearDown(auth.dispose);
-    var completed = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.dark,
-        home: SupabaseUpdatePasswordScreen(
-          authService: auth,
-          onComplete: () => completed = true,
-          onCancel: auth.signOut,
-        ),
-      ),
-    );
+class _FakeRepository extends Fake implements JpayRepository {
+  @override
+  Stream<List<GroupRecord>> watchGroups() => Stream.value(const []);
 
-    await tester.enterText(
-      find.widgetWithText(TextField, 'New password'),
-      'new-password',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Confirm password'),
-      'different',
-    );
-    await tester.tap(find.text('Update password'));
-    await tester.pump();
-    expect(find.text('Passwords do not match.'), findsOneWidget);
+  @override
+  Future<ProfileRecord> getProfile() async =>
+      const ProfileRecord(id: 'user-1', displayName: 'Tester', photoPath: null);
 
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Confirm password'),
-      'new-password',
-    );
-    await tester.tap(find.text('Update password'));
-    await tester.pump();
-
-    expect(auth.updatedPassword, 'new-password');
-    expect(completed, isTrue);
-  });
+  @override
+  Future<String?> createProfilePictureUrl(String? path) async => null;
 }

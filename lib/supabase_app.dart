@@ -1,20 +1,26 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_theme.dart';
 import 'backend/backend_config.dart';
+import 'backend/jpay_repository.dart';
 import 'network_status.dart';
 import 'services/jpay_auth_service.dart';
 import 'supabase_home_screen.dart';
 import 'widgets/app_ui.dart';
 
-Future<void> runSupabaseJpay() async {
+Future<void> runJpay() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
-    await BackendConfig.initializeSupabase();
-    runApp(const SupabaseJpayApp());
+    if (!BackendConfig.hasD1ApiUrl) {
+      throw StateError('Jpay requires JPAY_D1_API_URL.');
+    }
+    final authService = CloudflareJpayAuthService(
+      Uri.parse(BackendConfig.d1ApiUrl),
+    );
+    await authService.restoreSession();
+    runApp(SupabaseJpayApp(authService: authService));
   } catch (error) {
     runApp(_BackendStartupErrorApp(message: error.toString()));
   }
@@ -43,9 +49,14 @@ class _BackendStartupErrorApp extends StatelessWidget {
 }
 
 class SupabaseJpayApp extends StatelessWidget {
-  final JpayAuthService? authService;
+  final JpayAuthService authService;
+  final JpayRepository? repository;
 
-  const SupabaseJpayApp({super.key, this.authService});
+  const SupabaseJpayApp({
+    super.key,
+    required this.authService,
+    this.repository,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -57,42 +68,36 @@ class SupabaseJpayApp extends StatelessWidget {
       themeMode: ThemeMode.dark,
       builder: (context, child) =>
           ConnectivityBannerHost(child: child ?? const SizedBox.shrink()),
-      home: SupabaseAuthGate(authService: authService),
+      home: SupabaseAuthGate(authService: authService, repository: repository),
     );
   }
 }
 
 class SupabaseAuthGate extends StatefulWidget {
-  final JpayAuthService? authService;
+  final JpayAuthService authService;
+  final JpayRepository? repository;
 
-  const SupabaseAuthGate({super.key, this.authService});
+  const SupabaseAuthGate({
+    super.key,
+    required this.authService,
+    this.repository,
+  });
 
   @override
   State<SupabaseAuthGate> createState() => _SupabaseAuthGateState();
 }
 
 class _SupabaseAuthGateState extends State<SupabaseAuthGate> {
-  late final JpayAuthService _authService;
   StreamSubscription<JpayAuthState>? _subscription;
   late bool _hasSession;
-  bool _recoveringPassword = false;
 
   @override
   void initState() {
     super.initState();
-    _authService =
-        widget.authService ?? SupabaseJpayAuthService(Supabase.instance.client);
-    _hasSession = _authService.hasActiveSession;
-    _subscription = _authService.onAuthStateChange.listen((state) {
+    _hasSession = widget.authService.hasActiveSession;
+    _subscription = widget.authService.onAuthStateChange.listen((state) {
       if (!mounted) return;
-      setState(() {
-        _hasSession = state.hasSession;
-        if (state.event == JpayAuthEvent.passwordRecovery) {
-          _recoveringPassword = state.hasSession;
-        } else if (state.event == JpayAuthEvent.signedOut) {
-          _recoveringPassword = false;
-        }
-      });
+      setState(() => _hasSession = state.hasSession);
     });
   }
 
@@ -102,46 +107,22 @@ class _SupabaseAuthGateState extends State<SupabaseAuthGate> {
     super.dispose();
   }
 
-  Future<void> _cancelRecovery() async {
-    await _authService.signOut();
-    if (mounted) {
-      setState(() {
-        _recoveringPassword = false;
-        _hasSession = false;
-      });
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (_recoveringPassword) {
-      return SupabaseUpdatePasswordScreen(
-        authService: _authService,
-        onComplete: () {
-          if (mounted) {
-            setState(() {
-              _recoveringPassword = false;
-              _hasSession = true;
-            });
-          }
-        },
-        onCancel: _cancelRecovery,
+    if (_hasSession) {
+      return SupabaseHomeScreen(
+        authService: widget.authService,
+        repository: widget.repository,
       );
     }
-    if (_hasSession) return const SupabaseHomeScreen();
-    return SupabaseLoginScreen(authService: _authService);
+    return SupabaseLoginScreen(authService: widget.authService);
   }
 }
 
 class SupabaseLoginScreen extends StatefulWidget {
-  final JpayAuthService? authService;
-  final bool? passwordRecoveryEnabled;
+  final JpayAuthService authService;
 
-  const SupabaseLoginScreen({
-    super.key,
-    this.authService,
-    this.passwordRecoveryEnabled,
-  });
+  const SupabaseLoginScreen({super.key, required this.authService});
 
   @override
   State<SupabaseLoginScreen> createState() => _SupabaseLoginScreenState();
@@ -156,11 +137,7 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
   String? _passwordError;
   String? _formError;
 
-  JpayAuthService get _authService =>
-      widget.authService ?? SupabaseJpayAuthService(Supabase.instance.client);
-
-  bool get _recoveryEnabled =>
-      widget.passwordRecoveryEnabled ?? BackendConfig.enablePasswordRecovery;
+  JpayAuthService get _authService => widget.authService;
 
   @override
   void dispose() {
@@ -176,7 +153,11 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
       _emailError = email.isEmpty
           ? 'Enter your email address.'
           : (!email.contains('@') ? 'Enter a valid email address.' : null);
-      _passwordError = password.isEmpty ? 'Enter your password.' : null;
+      _passwordError = password.isEmpty
+          ? 'Enter your password.'
+          : (password.length < 12
+                ? 'Passwords are at least 12 characters.'
+                : null);
       _formError = null;
     });
     return _emailError == null && _passwordError == null;
@@ -191,7 +172,7 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
         email: _emailController.text.trim(),
         password: _passwordController.text,
       );
-    } on AuthException catch (error) {
+    } on JpayAuthException catch (error) {
       if (!mounted) return;
       setState(() {
         _formError = NetworkStatus.isOffline.value
@@ -208,12 +189,12 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
     }
   }
 
-  Future<void> _openRecovery() async {
+  Future<void> _openSetup() async {
     FocusScope.of(context).unfocus();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => PasswordRecoverySheet(
+      builder: (context) => SetPasswordSheet(
         authService: _authService,
         initialEmail: _emailController.text.trim(),
       ),
@@ -348,16 +329,13 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
                                 ),
                               ),
                             ],
-                            if (_recoveryEnabled)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton(
-                                  onPressed: _isLoading ? null : _openRecovery,
-                                  child: const Text('Forgot password?'),
-                                ),
-                              )
-                            else
-                              const SizedBox(height: AppSpacing.lg),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: _isLoading ? null : _openSetup,
+                                child: const Text('Have a setup code?'),
+                              ),
+                            ),
                             FilledButton(
                               onPressed: _isLoading ? null : _signIn,
                               style: FilledButton.styleFrom(
@@ -385,7 +363,7 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
                       const Text(
-                        'Your existing Jpay account uses secure Supabase sign-in.',
+                        'Your Jpay account signs in securely through Cloudflare.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: AppPalette.tertiaryLabel,
@@ -404,24 +382,26 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
   }
 }
 
-class PasswordRecoverySheet extends StatefulWidget {
+class SetPasswordSheet extends StatefulWidget {
   final JpayAuthService authService;
   final String initialEmail;
 
-  const PasswordRecoverySheet({
+  const SetPasswordSheet({
     super.key,
     required this.authService,
     this.initialEmail = '',
   });
 
   @override
-  State<PasswordRecoverySheet> createState() => _PasswordRecoverySheetState();
+  State<SetPasswordSheet> createState() => _SetPasswordSheetState();
 }
 
-class _PasswordRecoverySheetState extends State<PasswordRecoverySheet> {
+class _SetPasswordSheetState extends State<SetPasswordSheet> {
   late final TextEditingController _emailController;
-  bool _sending = false;
-  bool _sent = false;
+  final _codeController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _confirmController = TextEditingController();
+  bool _saving = false;
   String? _errorText;
 
   @override
@@ -433,36 +413,55 @@ class _PasswordRecoverySheetState extends State<PasswordRecoverySheet> {
   @override
   void dispose() {
     _emailController.dispose();
+    _codeController.dispose();
+    _passwordController.dispose();
+    _confirmController.dispose();
     super.dispose();
   }
 
-  Future<void> _send() async {
+  Future<void> _save() async {
     final email = _emailController.text.trim();
+    final code = _codeController.text.trim();
+    final password = _passwordController.text;
+    String? error;
     if (email.isEmpty || !email.contains('@')) {
-      setState(() => _errorText = 'Enter a valid email address.');
+      error = 'Enter a valid email address.';
+    } else if (code.isEmpty) {
+      error = 'Enter your setup code.';
+    } else if (password.length < 12) {
+      error = 'Use at least 12 characters.';
+    } else if (_confirmController.text != password) {
+      error = 'Passwords do not match.';
+    }
+    if (error != null) {
+      setState(() => _errorText = error);
       return;
     }
     FocusScope.of(context).unfocus();
     setState(() {
-      _sending = true;
+      _saving = true;
       _errorText = null;
     });
     try {
-      await widget.authService.sendPasswordReset(
+      await widget.authService.setPassword(
         email: email,
-        redirectTo: BackendConfig.passwordRecoveryRedirectUrl,
+        password: password,
+        code: code,
       );
-      if (mounted) setState(() => _sent = true);
+      if (mounted) Navigator.pop(context);
+    } on JpayAuthException catch (error) {
+      if (mounted) setState(() => _errorText = error.message);
     } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _errorText = networkAwareErrorMessage(
-          error,
-          action: 'send a reset link',
-        );
-      });
+      if (mounted) {
+        setState(() {
+          _errorText = networkAwareErrorMessage(
+            error,
+            action: 'set your password',
+          );
+        });
+      }
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -476,292 +475,92 @@ class _PasswordRecoverySheetState extends State<PasswordRecoverySheet> {
           AppSpacing.lg,
           MediaQuery.viewInsetsOf(context).bottom + AppSpacing.lg,
         ),
-        child: AnimatedSwitcher(
-          duration: AppMotion.standard,
-          child: _sent
-              ? Column(
-                  key: const ValueKey('sent'),
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.mark_email_read_outlined,
-                      size: 48,
-                      color: AppPalette.green,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      'Check your email',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    const Text(
-                      'If an account exists for that address, a password reset link is on its way.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: AppPalette.secondaryLabel),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(52),
-                      ),
-                      child: const Text('Done'),
-                    ),
-                  ],
-                )
-              : Column(
-                  key: const ValueKey('form'),
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const AppSectionHeader(
-                      title: 'Reset your password',
-                      subtitle:
-                          'We will email a secure link that opens Jpay so you can choose a new password.',
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    TextField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.done,
-                      autofocus: widget.initialEmail.isEmpty,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      onSubmitted: (_) => _sending ? null : _send(),
-                      onChanged: (_) {
-                        if (_errorText != null) {
-                          setState(() => _errorText = null);
-                        }
-                      },
-                      decoration: InputDecoration(
-                        labelText: 'Email',
-                        errorText: _errorText,
-                        prefixIcon: const Icon(Icons.mail_outline_rounded),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    FilledButton.icon(
-                      onPressed: _sending ? null : _send,
-                      icon: _sending
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.send_outlined),
-                      label: Text(_sending ? 'Sending…' : 'Send reset link'),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    TextButton(
-                      onPressed: _sending ? null : () => Navigator.pop(context),
-                      child: const Text('Cancel'),
-                    ),
-                  ],
-                ),
-        ),
-      ),
-    );
-  }
-}
-
-class SupabaseUpdatePasswordScreen extends StatefulWidget {
-  final JpayAuthService authService;
-  final VoidCallback onComplete;
-  final Future<void> Function() onCancel;
-
-  const SupabaseUpdatePasswordScreen({
-    super.key,
-    required this.authService,
-    required this.onComplete,
-    required this.onCancel,
-  });
-
-  @override
-  State<SupabaseUpdatePasswordScreen> createState() =>
-      _SupabaseUpdatePasswordScreenState();
-}
-
-class _SupabaseUpdatePasswordScreenState
-    extends State<SupabaseUpdatePasswordScreen> {
-  final _passwordController = TextEditingController();
-  final _confirmController = TextEditingController();
-  bool _saving = false;
-  bool _obscurePassword = true;
-  String? _passwordError;
-  String? _confirmError;
-  String? _formError;
-
-  @override
-  void dispose() {
-    _passwordController.dispose();
-    _confirmController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _cancel() async {
-    if (_saving) return;
-    await widget.onCancel();
-  }
-
-  Future<void> _save() async {
-    final password = _passwordController.text;
-    final confirmation = _confirmController.text;
-    setState(() {
-      _passwordError = password.length < 8
-          ? 'Use at least 8 characters.'
-          : null;
-      _confirmError = confirmation != password
-          ? 'Passwords do not match.'
-          : null;
-      _formError = null;
-    });
-    if (_passwordError != null || _confirmError != null) return;
-    FocusScope.of(context).unfocus();
-    setState(() => _saving = true);
-    try {
-      await widget.authService.updatePassword(password);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password updated successfully')),
-      );
-      widget.onComplete();
-    } on AuthException catch (error) {
-      if (mounted) setState(() => _formError = error.message);
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _formError = networkAwareErrorMessage(
-            error,
-            action: 'update your password',
-          );
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _cancel();
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            onPressed: _saving ? null : _cancel,
-            tooltip: 'Cancel password reset',
-            icon: const Icon(Icons.close_rounded),
-          ),
-          title: const Text('Choose a new password'),
-        ),
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 430),
-                child: AppSectionCard(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  child: AutofillGroup(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Icon(
-                          Icons.lock_reset_rounded,
-                          size: 48,
-                          color: AppPalette.blue,
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        const Text(
-                          'Create a password you do not use elsewhere.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: AppPalette.secondaryLabel),
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        TextField(
-                          controller: _passwordController,
-                          obscureText: _obscurePassword,
-                          autofillHints: const [AutofillHints.newPassword],
-                          textInputAction: TextInputAction.next,
-                          onChanged: (_) => setState(() {
-                            _passwordError = null;
-                            _formError = null;
-                          }),
-                          decoration: InputDecoration(
-                            labelText: 'New password',
-                            errorText: _passwordError,
-                            prefixIcon: const Icon(Icons.lock_outline_rounded),
-                            suffixIcon: IconButton(
-                              tooltip: _obscurePassword
-                                  ? 'Show password'
-                                  : 'Hide password',
-                              onPressed: () => setState(
-                                () => _obscurePassword = !_obscurePassword,
-                              ),
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        TextField(
-                          controller: _confirmController,
-                          obscureText: _obscurePassword,
-                          autofillHints: const [AutofillHints.newPassword],
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => _saving ? null : _save(),
-                          onChanged: (_) => setState(() {
-                            _confirmError = null;
-                            _formError = null;
-                          }),
-                          decoration: InputDecoration(
-                            labelText: 'Confirm password',
-                            errorText: _confirmError,
-                            prefixIcon: const Icon(
-                              Icons.verified_user_outlined,
-                            ),
-                          ),
-                        ),
-                        if (_formError != null) ...[
-                          const SizedBox(height: AppSpacing.sm),
-                          Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              _formError!,
-                              style: const TextStyle(color: AppPalette.red),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: AppSpacing.lg),
-                        FilledButton(
-                          onPressed: _saving ? null : _save,
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(52),
-                          ),
-                          child: _saving
-                              ? const SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.4,
-                                  ),
-                                )
-                              : const Text('Update password'),
-                        ),
-                      ],
-                    ),
-                  ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const AppSectionHeader(
+                title: 'Set your password',
+                subtitle:
+                    'Enter the one-time setup code issued for your account, then choose a password of at least 12 characters.',
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              TextField(
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  prefixIcon: Icon(Icons.mail_outline_rounded),
                 ),
               ),
-            ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _codeController,
+                textInputAction: TextInputAction.next,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  labelText: 'Setup code',
+                  prefixIcon: Icon(Icons.key_outlined),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _passwordController,
+                obscureText: true,
+                autofillHints: const [AutofillHints.newPassword],
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'New password',
+                  prefixIcon: Icon(Icons.lock_outline_rounded),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _confirmController,
+                obscureText: true,
+                autofillHints: const [AutofillHints.newPassword],
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _saving ? null : _save(),
+                decoration: const InputDecoration(
+                  labelText: 'Confirm password',
+                  prefixIcon: Icon(Icons.verified_user_outlined),
+                ),
+              ),
+              if (_errorText != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _errorText!,
+                    style: const TextStyle(color: AppPalette.red, fontSize: 13),
+                  ),
+                ),
+              ],
+              const SizedBox(height: AppSpacing.lg),
+              FilledButton(
+                onPressed: _saving ? null : _save,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+                child: _saving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2.4),
+                      )
+                    : const Text('Set password and sign in'),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              TextButton(
+                onPressed: _saving ? null : () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+            ],
           ),
         ),
       ),

@@ -12,7 +12,7 @@ import 'profile_screen.dart';
 import 'supabase_app.dart';
 
 void main() async {
-  await runSupabaseJpay();
+  await runJpay();
 }
 
 class JpayApp extends StatelessWidget {

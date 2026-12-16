@@ -59,6 +59,7 @@ class ExpenseRecord {
   final double? receiptTotal;
   final ExpenseLocation? location;
   final int attachmentCount;
+  final int? revision;
 
   const ExpenseRecord({
     required this.id,
@@ -78,6 +79,7 @@ class ExpenseRecord {
     this.receiptTotal,
     this.location,
     this.attachmentCount = 0,
+    this.revision,
   });
 
   factory ExpenseRecord.fromSupabase(Map<String, dynamic> json) {
@@ -103,6 +105,7 @@ class ExpenseRecord {
       receiptTotal: (json['receipt_total'] as num?)?.toDouble(),
       location: ExpenseLocation.fromExpenseJson(json),
       attachmentCount: (json['attachment_count'] as num?)?.toInt() ?? 0,
+      revision: (json['revision'] as num?)?.toInt(),
     );
   }
 }
@@ -505,6 +508,7 @@ class ExpenseDraft {
   final double servicePercent;
   final DateTime? expenseDate;
   final List<ExpenseShareDraft> shares;
+  final int? revision;
 
   const ExpenseDraft({
     this.id,
@@ -519,6 +523,7 @@ class ExpenseDraft {
     this.servicePercent = 0,
     this.expenseDate,
     required this.shares,
+    this.revision,
   });
 }
 

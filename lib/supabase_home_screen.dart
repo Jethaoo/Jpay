@@ -3,7 +3,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_theme.dart';
+import 'backend/backend_config.dart';
 import 'backend/backend_models.dart';
+import 'backend/d1_jpay_repository.dart';
 import 'backend/jpay_repository.dart';
 import 'backend/supabase_jpay_repository.dart';
 import 'network_status.dart';
@@ -32,13 +34,24 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
   @override
   void initState() {
     super.initState();
-    _repository =
-        widget.repository ?? SupabaseJpayRepository(Supabase.instance.client);
+    _repository = widget.repository ?? _createRepository();
     _loadProfilePicture();
+  }
+
+  JpayRepository _createRepository() {
+    final client = Supabase.instance.client;
+    if (BackendConfig.d1ApiUrl.isNotEmpty) {
+      return D1JpayRepository(client, Uri.parse(BackendConfig.d1ApiUrl));
+    }
+    return SupabaseJpayRepository(client);
   }
 
   @override
   void dispose() {
+    final repository = _repository;
+    if (widget.repository == null && repository is D1JpayRepository) {
+      repository.dispose();
+    }
     _searchController.dispose();
     super.dispose();
   }

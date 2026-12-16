@@ -1,26 +1,34 @@
-# Jpay D1 Phase 1 prototype
+# Jpay D1 staging
 
-Run the isolated rehearsal from the repository root with Node.js 24.
+Jpay’s D1 data layer runs behind a Cloudflare Worker. A Flutter staging build opts in through a separate HTTPS origin. With no D1 origin, Flutter continues to use its Supabase repository.
+
+```sh
+flutter run \
+  --dart-define=JPAY_D1_API_URL=https://YOUR-STAGING-WORKER.workers.dev \
+  --dart-define=SUPABASE_URL=https://YOUR-STAGING-PROJECT.supabase.co \
+  --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR-STAGING-PUBLISHABLE-KEY
+```
+
+Bind D1 as `DB`, and configure the same staging Supabase URL and publishable key on the Worker. Apply `schema.sql` on new databases, then `phase-two.sql`. An existing Phase 1 database needs only `phase-two.sql`. Keep the private `expense-proofs` and `profile-pictures` buckets and their UUID-folder policies. Seed the preset categories from an authorized snapshot or the existing checked-in presets before exercising expense creation in an empty database.
+
+## Rehearsal
 
 ```sh
 npm ci --prefix cloudflare/d1-prototype
 npm test --prefix cloudflare/d1-prototype
+flutter test test/d1_jpay_repository_test.dart
 ```
 
-The rehearsal applies Jpay’s PostgreSQL migrations to a local PGlite instance with minimal Auth and Storage fixtures. Miniflare runs the Worker using its D1 binding. The test imports the same seven-table snapshot twice, compares rows and derived totals, and exercises expense creation, editing and share settlement. It also checks account isolation, invalid tokens, a rollback on invalid share references, an edit conflict, duplicate submission and the owner-only receipt signing flow. The Auth and Storage responses in the rehearsal are fixtures.
+The API tests run the checked-in Postgres logic against synthetic fixtures and compare its money results with the Worker on Miniflare D1. They also cover category and group isolation, paid-state preservation during concurrent edits, lost-response retry, proof ownership, OCR and location search, and deferred cleanup. The Flutter repository tests cover session refresh, retry payload stability, and stream refresh after writes and resume.
 
-The Worker requires a D1 binding named `DB` and `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` bindings. It verifies sessions through the configured Supabase Auth service and uses the same user session to request a private receipt link. Configure staging with a separate Auth/Storage test project before validating real sign-in and object access end to end.
+`snapshot.mjs` reads, imports, and reconciles the seven application tables. Read the source using an authorized Postgres connection in a consistent read-only transaction. Import into an isolated target and stop if reconciliation reports a difference. Repeat-import verifies the same snapshot without overwriting existing rows. Keep snapshots and auth credentials out of Git.
 
-| Method | Route | Prototype behavior |
-| --- | --- | --- |
-| GET | `/v1/groups/{groupId}` | Group name and current unpaid balance in cents |
-| POST | `/v1/groups/{groupId}/expenses/{expenseId}` | Create an expense with a client-provided UUID |
-| PUT | `/v1/expenses/{expenseId}` | Edit an expense using the returned revision |
-| POST | `/v1/shares/{shareId}/settle` | Mark one share paid and report whether it changed |
-| GET | `/v1/attachments/{attachmentId}/link` | Get a short-lived link for an owned, imported proof |
+## Operational behavior
 
-Expense drafts use decimal strings for `baseAmount`, `taxPercent`, and `servicePercent`. Each share supplies a UUID and an existing friend UUID in the group. The write endpoints cover the reference money flow using the default category. The prototype's 100-share request cap applies to its API only.
+- Foreground Flutter subscriptions refresh immediately on local writes and on resume, and poll every 30 seconds for changes from another device. Group details fetch only that group’s shares.
+- Edits use the revision the editor opened. A stale edit returns a conflict. Expense mutation IDs allow an identical request to be replayed after a transport failure. Single-share settlement returns whether it changed the share. Repeating a bulk settlement pays only shares still outstanding.
+- The Worker verifies every session with Supabase, applies owner scope to D1 reads and writes, and forwards the owner session for Storage operations. It registers uploads before creating files, creates versioned proof and avatar paths, and keeps file deletion separate from the authoritative D1 write. Unattached uploads remain in the cleanup queue.
+- Keep `STORAGE_CLEANUP_ENABLED` unset through staging and the cutover rollback window. After that window, enabling it lets authenticated profile requests drain eligible objects for that owner in small, retryable batches. Signed URLs are time-limited, so a URL signed before removal can still resolve while its object is retained.
+- Removing an Auth user does not cascade to D1. For an approved account deletion, disable the account and revoke sessions first. Reconcile its D1 references and pending files, delete its Storage objects through the Supabase admin path where authorized, and delete its D1 profile and owner-scoped cleanup entries. The profile deletion cascades through owned application tables. Verify zero remaining records and objects for that account before marking deletion complete. This operator procedure needs a production rehearsal in Phase 3.
 
-`snapshot.mjs` contains the read, import and reconciliation functions. Use an authorized Postgres connection in a consistent read-only transaction for a later rehearsal with real rows. Point the importer at an empty staging target. It skips duplicate IDs and reports differences against the source, so retrying the same snapshot is safe. Treat a mismatch as a failed import gate. Keep snapshot files and credentials outside this repository.
-
-Flutter wiring, full mutation and search coverage, hosted test identities, and the production freeze and rollback rehearsal belong to later milestones.
+Phase 3 covers the imported-data rehearsal, old-APK compatibility and write freeze, and rollback. Use an isolated test account and synthetic data on this staging backend.

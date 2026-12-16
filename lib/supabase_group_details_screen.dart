@@ -519,7 +519,9 @@ class _SupabaseGroupDetailsScreenState
                   final expenses = expenseSnapshot.data!;
                   _latestExpenses = expenses;
                   return StreamBuilder<List<ExpenseShareRecord>>(
-                    stream: widget.repository.watchAllExpenseShares(),
+                    stream: widget.repository.watchSharesForGroup(
+                      widget.groupId,
+                    ),
                     builder: (context, shareSnapshot) {
                       if (shareSnapshot.hasError) {
                         return _LoadError(
@@ -2548,6 +2550,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
   ExpenseLocation? _location;
   List<String?> _usedCategoryIds = const [];
   bool _loadingMetadata = true;
+  bool _metadataFailed = false;
   bool _optionalDetailsExpanded = false;
   bool _proofsExpanded = false;
   bool _chargesExpanded = false;
@@ -2650,12 +2653,14 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
         );
         _proofsExpanded = attachments.isNotEmpty;
         _loadingMetadata = false;
+        _metadataFailed = false;
         _initialDraftSignature = _draftSignature();
       });
     } catch (error) {
       if (mounted) {
         setState(() {
           _loadingMetadata = false;
+          _metadataFailed = widget.expense != null;
           _initialDraftSignature = _draftSignature();
         });
         _message(
@@ -3327,6 +3332,12 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
   }
 
   Future<void> _save() async {
+    if (_metadataFailed) {
+      _message(
+        'Close and reopen this expense to reload its proofs before saving.',
+      );
+      return;
+    }
     final title = _titleController.text.trim();
     setState(() {
       _titleError = null;
@@ -3439,6 +3450,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
         servicePercent: service,
         expenseDate: _expenseDate,
         shares: drafts,
+        revision: widget.expense?.revision,
       );
       if (widget.expense == null) {
         await widget.repository.createExpense(widget.groupId, draft);

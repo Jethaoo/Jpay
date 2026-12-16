@@ -116,7 +116,13 @@ class CloudReceiptScanner {
       if (raw is! Map<String, dynamic>) continue;
       final name = _string(raw['name']);
       if (name.isEmpty) continue;
-      items.add(ReceiptItem(description: name, amount: _number(raw['amount'])));
+      items.add(
+        ReceiptItem(
+          description: name,
+          amount: _number(raw['amount']),
+          quantity: _number(raw['qty']),
+        ),
+      );
     }
 
     final issues = (json['issues'] as List<dynamic>? ?? const [])
@@ -135,7 +141,19 @@ class CloudReceiptScanner {
       merchant: merchant,
       total: total,
       date: _date(json['date']),
+      time: _string(json['time']).isEmpty ? null : _string(json['time']),
+      currency: _string(json['currency']).isEmpty
+          ? null
+          : _string(json['currency']),
       items: items,
+      subtotal: _number(json['subtotal']),
+      tax: _number(json['tax']),
+      serviceCharge: _number(json['service_charge'] ?? json['service']),
+      discount: _number(json['discount']),
+      rounding: _number(json['rounding']),
+      paymentMethod: _string(json['payment_method']).isEmpty
+          ? null
+          : _string(json['payment_method']),
       script: 'cloud',
       issues: issues,
     );

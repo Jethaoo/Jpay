@@ -224,18 +224,25 @@ class ExpenseLocation {
 
 class ReceiptItem {
   final String description;
+
+  /// Line total for this item (quantity already multiplied in).
   final double? amount;
 
-  const ReceiptItem({required this.description, this.amount});
+  /// Quantity on the receipt line, when the scan could read it.
+  final double? quantity;
+
+  const ReceiptItem({required this.description, this.amount, this.quantity});
 
   Map<String, dynamic> toJson() => {
     'description': description.trim(),
     if (amount != null) 'amount': amount,
+    if (quantity != null) 'quantity': quantity,
   };
 
   factory ReceiptItem.fromJson(Map<String, dynamic> json) => ReceiptItem(
     description: json['description'] as String? ?? '',
     amount: (json['amount'] as num?)?.toDouble(),
+    quantity: (json['quantity'] as num?)?.toDouble(),
   );
 }
 
@@ -244,30 +251,104 @@ class ReceiptExtraction {
   final String merchant;
   final double? total;
   final DateTime? date;
+
+  /// Receipt time as HH:MM (24-hour), when read.
+  final String? time;
+  final String? currency;
   final List<ReceiptItem> items;
+  final double? subtotal;
+  final double? tax;
+  final double? serviceCharge;
+
+  /// Positive amount taken off the bill.
+  final double? discount;
+
+  /// Signed rounding adjustment (Malaysian 5-sen rounding).
+  final double? rounding;
+  final String? paymentMethod;
   final String script;
 
   /// Warnings the user should check before applying the scan, such as
   /// totals that do not add up or the cloud scan being unavailable.
   final List<String> issues;
 
+  /// Item-level split assignments: receipt item index -> participant ids
+  /// who shared that line. Stored inside the attachment's extracted_data
+  /// so reopening a scanned expense restores who had what.
+  final Map<int, List<String>> itemAssignments;
+
   const ReceiptExtraction({
     required this.rawText,
     this.merchant = '',
     this.total,
     this.date,
+    this.time,
+    this.currency,
     this.items = const [],
+    this.subtotal,
+    this.tax,
+    this.serviceCharge,
+    this.discount,
+    this.rounding,
+    this.paymentMethod,
     this.script = 'latin',
     this.issues = const [],
+    this.itemAssignments = const {},
   });
+
+  /// Sum of item line totals, or null when any line has no amount.
+  double? get itemsTotal {
+    if (items.isEmpty || items.any((item) => item.amount == null)) return null;
+    return items.fold<double>(0, (sum, item) => sum + item.amount!);
+  }
+
+  /// Extras beyond the item subtotal: tax + service - discount + rounding.
+  /// Missing fields count as zero.
+  double get extrasTotal =>
+      (tax ?? 0) + (serviceCharge ?? 0) - (discount ?? 0) + (rounding ?? 0);
+
+  ReceiptExtraction copyWith({
+    Map<int, List<String>>? itemAssignments,
+    List<String>? issues,
+  }) => ReceiptExtraction(
+    rawText: rawText,
+    merchant: merchant,
+    total: total,
+    date: date,
+    time: time,
+    currency: currency,
+    items: items,
+    subtotal: subtotal,
+    tax: tax,
+    serviceCharge: serviceCharge,
+    discount: discount,
+    rounding: rounding,
+    paymentMethod: paymentMethod,
+    script: script,
+    issues: issues ?? this.issues,
+    itemAssignments: itemAssignments ?? this.itemAssignments,
+  );
 
   Map<String, dynamic> toJson() => {
     'merchant': merchant.trim(),
     if (total != null) 'total': total,
     if (date != null) 'date': date!.toIso8601String(),
+    if (time != null) 'time': time,
+    if (currency != null) 'currency': currency,
     'items': items.map((item) => item.toJson()).toList(),
+    if (subtotal != null) 'subtotal': subtotal,
+    if (tax != null) 'tax': tax,
+    if (serviceCharge != null) 'service_charge': serviceCharge,
+    if (discount != null) 'discount': discount,
+    if (rounding != null) 'rounding': rounding,
+    if (paymentMethod != null) 'payment_method': paymentMethod,
     'script': script,
     if (issues.isNotEmpty) 'issues': issues,
+    if (itemAssignments.isNotEmpty)
+      'item_assignments': [
+        for (final entry in itemAssignments.entries)
+          {'item_index': entry.key, 'participant_ids': entry.value},
+      ],
   };
 
   factory ReceiptExtraction.fromJson(
@@ -275,19 +356,39 @@ class ReceiptExtraction {
     Map<String, dynamic> json,
   ) {
     final date = json['date'] as String?;
+    double? number(String key) => (json[key] as num?)?.toDouble();
+    final assignments = <int, List<String>>{};
+    for (final raw in json['item_assignments'] as List<dynamic>? ?? const []) {
+      if (raw is! Map<String, dynamic>) continue;
+      final index = (raw['item_index'] as num?)?.toInt();
+      if (index == null) continue;
+      assignments[index] =
+          (raw['participant_ids'] as List<dynamic>? ?? const [])
+              .whereType<String>()
+              .toList();
+    }
     return ReceiptExtraction(
       rawText: rawText,
       merchant: json['merchant'] as String? ?? '',
-      total: (json['total'] as num?)?.toDouble(),
+      total: number('total'),
       date: date == null ? null : DateTime.tryParse(date),
+      time: json['time'] as String?,
+      currency: json['currency'] as String?,
       items: (json['items'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(ReceiptItem.fromJson)
           .toList(),
+      subtotal: number('subtotal'),
+      tax: number('tax'),
+      serviceCharge: number('service_charge'),
+      discount: number('discount'),
+      rounding: number('rounding'),
+      paymentMethod: json['payment_method'] as String?,
       script: json['script'] as String? ?? 'latin',
       issues: (json['issues'] as List<dynamic>? ?? const [])
           .whereType<String>()
           .toList(),
+      itemAssignments: assignments,
     );
   }
 }

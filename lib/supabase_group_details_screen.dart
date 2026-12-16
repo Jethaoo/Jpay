@@ -2543,7 +2543,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
   final Set<String> _initialProofPaths = {};
   final Map<String, ExpenseCategoryRecord> _locallyCreatedCategories = {};
   final _picker = ImagePicker();
-  final _scanner = const ReceiptScanner();
+  final _scanner = ReceiptScanner.shared;
   String? _categoryId;
   DateTime _expenseDate = DateTime.now();
   double? _receiptTotal;
@@ -4753,6 +4753,10 @@ class _ReceiptReviewDialogState extends State<_ReceiptReviewDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (extraction.issues.isNotEmpty) ...[
+                  _ReceiptIssuesBanner(issues: extraction.issues),
+                  const SizedBox(height: 12),
+                ],
                 TextField(
                   controller: _merchantController,
                   decoration: const InputDecoration(labelText: 'Merchant'),
@@ -4818,6 +4822,47 @@ class _ReceiptReviewDialogState extends State<_ReceiptReviewDialog> {
             child: const Text('Apply reviewed data'),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ReceiptIssuesBanner extends StatelessWidget {
+  final List<String> issues;
+
+  const _ReceiptIssuesBanner({required this.issues});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.errorContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.warning_amber_rounded, color: colors.onErrorContainer),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Check this scan',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: colors.onErrorContainer,
+                  ),
+                ),
+                for (final issue in issues)
+                  Text(issue, style: TextStyle(color: colors.onErrorContainer)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

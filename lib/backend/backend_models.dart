@@ -247,6 +247,10 @@ class ReceiptExtraction {
   final List<ReceiptItem> items;
   final String script;
 
+  /// Warnings the user should check before applying the scan, such as
+  /// totals that do not add up or the cloud scan being unavailable.
+  final List<String> issues;
+
   const ReceiptExtraction({
     required this.rawText,
     this.merchant = '',
@@ -254,6 +258,7 @@ class ReceiptExtraction {
     this.date,
     this.items = const [],
     this.script = 'latin',
+    this.issues = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -262,6 +267,7 @@ class ReceiptExtraction {
     if (date != null) 'date': date!.toIso8601String(),
     'items': items.map((item) => item.toJson()).toList(),
     'script': script,
+    if (issues.isNotEmpty) 'issues': issues,
   };
 
   factory ReceiptExtraction.fromJson(
@@ -279,6 +285,9 @@ class ReceiptExtraction {
           .map(ReceiptItem.fromJson)
           .toList(),
       script: json['script'] as String? ?? 'latin',
+      issues: (json['issues'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .toList(),
     );
   }
 }

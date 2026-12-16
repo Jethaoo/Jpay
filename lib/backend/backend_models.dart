@@ -277,6 +277,11 @@ class ReceiptExtraction {
   /// so reopening a scanned expense restores who had what.
   final Map<int, List<String>> itemAssignments;
 
+  /// Per-unit counts for quantity lines: item index -> participant id ->
+  /// units they had (e.g. 3 drinks, Ahmad 2, Me 1). Only present for
+  /// lines where units were assigned explicitly.
+  final Map<int, Map<String, double>> itemAssignmentUnits;
+
   const ReceiptExtraction({
     required this.rawText,
     this.merchant = '',
@@ -294,6 +299,7 @@ class ReceiptExtraction {
     this.script = 'latin',
     this.issues = const [],
     this.itemAssignments = const {},
+    this.itemAssignmentUnits = const {},
   });
 
   /// Sum of item line totals, or null when any line has no amount.
@@ -313,6 +319,7 @@ class ReceiptExtraction {
     DateTime? date,
     List<ReceiptItem>? items,
     Map<int, List<String>>? itemAssignments,
+    Map<int, Map<String, double>>? itemAssignmentUnits,
     List<String>? issues,
   }) => ReceiptExtraction(
     rawText: rawText,
@@ -331,6 +338,7 @@ class ReceiptExtraction {
     script: script,
     issues: issues ?? this.issues,
     itemAssignments: itemAssignments ?? this.itemAssignments,
+    itemAssignmentUnits: itemAssignmentUnits ?? this.itemAssignmentUnits,
   );
 
   Map<String, dynamic> toJson() => {
@@ -351,7 +359,12 @@ class ReceiptExtraction {
     if (itemAssignments.isNotEmpty)
       'item_assignments': [
         for (final entry in itemAssignments.entries)
-          {'item_index': entry.key, 'participant_ids': entry.value},
+          {
+            'item_index': entry.key,
+            'participant_ids': entry.value,
+            if ((itemAssignmentUnits[entry.key] ?? const {}).isNotEmpty)
+              'units': itemAssignmentUnits[entry.key],
+          },
       ],
   };
 
@@ -362,6 +375,7 @@ class ReceiptExtraction {
     final date = json['date'] as String?;
     double? number(String key) => (json[key] as num?)?.toDouble();
     final assignments = <int, List<String>>{};
+    final assignmentUnits = <int, Map<String, double>>{};
     for (final raw in json['item_assignments'] as List<dynamic>? ?? const []) {
       if (raw is! Map<String, dynamic>) continue;
       final index = (raw['item_index'] as num?)?.toInt();
@@ -370,6 +384,12 @@ class ReceiptExtraction {
           (raw['participant_ids'] as List<dynamic>? ?? const [])
               .whereType<String>()
               .toList();
+      final units = raw['units'];
+      if (units is Map<String, dynamic>) {
+        assignmentUnits[index] = units.map(
+          (key, value) => MapEntry(key, (value as num).toDouble()),
+        );
+      }
     }
     return ReceiptExtraction(
       rawText: rawText,
@@ -393,6 +413,7 @@ class ReceiptExtraction {
           .whereType<String>()
           .toList(),
       itemAssignments: assignments,
+      itemAssignmentUnits: assignmentUnits,
     );
   }
 }

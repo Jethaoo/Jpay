@@ -29,6 +29,9 @@ class ReceiptDraft {
   /// Item index -> participant ids who shared that line.
   final Map<int, List<String>> assignments;
 
+  /// Item index -> participant id -> units, for quantity lines.
+  final Map<int, Map<String, double>> assignmentUnits;
+
   /// Custom mode amounts, participant id -> cents.
   final Map<String, int> customAmountsCents;
 
@@ -42,6 +45,7 @@ class ReceiptDraft {
     this.mode = SplitMode.items,
     this.participantIds = const ['me'],
     this.assignments = const {},
+    this.assignmentUnits = const {},
     this.customAmountsCents = const {},
   });
 
@@ -51,6 +55,7 @@ class ReceiptDraft {
     SplitMode? mode,
     List<String>? participantIds,
     Map<int, List<String>>? assignments,
+    Map<int, Map<String, double>>? assignmentUnits,
     Map<String, int>? customAmountsCents,
   }) => ReceiptDraft(
     id: id,
@@ -62,6 +67,7 @@ class ReceiptDraft {
     mode: mode ?? this.mode,
     participantIds: participantIds ?? this.participantIds,
     assignments: assignments ?? this.assignments,
+    assignmentUnits: assignmentUnits ?? this.assignmentUnits,
     customAmountsCents: customAmountsCents ?? this.customAmountsCents,
   );
 
@@ -77,7 +83,12 @@ class ReceiptDraft {
     'participant_ids': participantIds,
     'assignments': [
       for (final entry in assignments.entries)
-        {'item_index': entry.key, 'participant_ids': entry.value},
+        {
+          'item_index': entry.key,
+          'participant_ids': entry.value,
+          if ((assignmentUnits[entry.key] ?? const {}).isNotEmpty)
+            'units': assignmentUnits[entry.key],
+        },
     ],
     'custom_amounts_cents': customAmountsCents,
   };
@@ -85,6 +96,7 @@ class ReceiptDraft {
   factory ReceiptDraft.fromJson(Map<String, dynamic> json) {
     final extracted = json['extraction'];
     final assignments = <int, List<String>>{};
+    final assignmentUnits = <int, Map<String, double>>{};
     for (final raw in json['assignments'] as List<dynamic>? ?? const []) {
       if (raw is! Map<String, dynamic>) continue;
       final index = (raw['item_index'] as num?)?.toInt();
@@ -93,6 +105,12 @@ class ReceiptDraft {
           (raw['participant_ids'] as List<dynamic>? ?? const [])
               .whereType<String>()
               .toList();
+      final units = raw['units'];
+      if (units is Map<String, dynamic>) {
+        assignmentUnits[index] = units.map(
+          (key, value) => MapEntry(key, (value as num).toDouble()),
+        );
+      }
     }
     return ReceiptDraft(
       id: json['id'] as String,
@@ -115,6 +133,7 @@ class ReceiptDraft {
               .whereType<String>()
               .toList(),
       assignments: assignments,
+      assignmentUnits: assignmentUnits,
       customAmountsCents:
           (json['custom_amounts_cents'] as Map<String, dynamic>? ?? const {})
               .map((key, value) => MapEntry(key, (value as num).toInt())),

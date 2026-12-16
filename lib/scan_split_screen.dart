@@ -223,6 +223,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
   SplitMode _mode = SplitMode.items;
   final Set<String> _participantIds = {meParticipantId};
   Map<int, List<String>> _assignments = {};
+  Map<int, Map<String, double>> _assignmentUnits = {};
   String _paintId = meParticipantId;
   final Map<String, TextEditingController> _customControllers = {};
   final _merchantController = TextEditingController();
@@ -240,6 +241,10 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
     _assignments = {
       for (final entry in widget.draft.assignments.entries)
         entry.key: [...entry.value],
+    };
+    _assignmentUnits = {
+      for (final entry in widget.draft.assignmentUnits.entries)
+        entry.key: {...entry.value},
     };
     _participantIds.addAll(widget.draft.participantIds);
     _load();
@@ -308,6 +313,13 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
         for (final entry in _assignments.entries)
           entry.key: entry.value.where(validIds.contains).toList(),
       };
+      _assignmentUnits = {
+        for (final entry in _assignmentUnits.entries)
+          entry.key: {
+            for (final unit in entry.value.entries)
+              if (validIds.contains(unit.key)) unit.key: unit.value,
+          },
+      };
       if (!_participantIds.contains(_paintId)) _paintId = meParticipantId;
     });
   }
@@ -341,6 +353,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
             SplitItem(
               amountCents: toCents(_items[i].amount ?? 0),
               assigneeIds: _assignments[i] ?? const [],
+              assigneeWeights: _assignmentUnits[i] ?? const {},
             ),
         ],
         extrasCents: _extrasCents,
@@ -370,6 +383,17 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
     if (_mode == SplitMode.items && result.unassignedItemIndexes.isNotEmpty) {
       return '${result.unassignedItemIndexes.length} item(s) not assigned yet';
     }
+    if (_mode == SplitMode.items) {
+      for (var i = 0; i < _items.length; i++) {
+        if (!_isQuantityLine(i)) continue;
+        final assigned = _unitsAssigned(i);
+        final quantity = _items[i].quantity!;
+        if (assigned != quantity) {
+          return 'Assign all units: ${_qtyLabel(assigned)}/${_qtyLabel(quantity)} '
+              'on ${_items[i].description}';
+        }
+      }
+    }
     if (result.remainingCents != 0) {
       return result.remainingCents > 0
           ? '${_rm(result.remainingCents)} still to allocate'
@@ -388,6 +412,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
     date: _date,
     items: _items,
     itemAssignments: _mode == SplitMode.items ? _assignments : const {},
+    itemAssignmentUnits: _mode == SplitMode.items ? _assignmentUnits : const {},
   );
 
   Future<void> _saveForLater() async {
@@ -398,6 +423,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
         mode: _mode,
         participantIds: _orderedParticipantIds,
         assignments: _assignments,
+        assignmentUnits: _assignmentUnits,
         customAmountsCents: {
           for (final entry in _customControllers.entries)
             entry.key: toCents(double.tryParse(entry.value.text.trim()) ?? 0),
@@ -446,7 +472,9 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
         final sharedItems = <String>[
           for (var i = 0; i < _items.length; i++)
             if ((_assignments[i] ?? const []).contains(entry.key))
-              _items[i].description,
+              (_assignmentUnits[i]?[entry.key] ?? 1) > 1
+                  ? '${_items[i].description} ×${_qtyLabel(_assignmentUnits[i]![entry.key]!)}'
+                  : _items[i].description,
         ];
         shares.add(
           ExpenseShareDraft(
@@ -607,7 +635,40 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
     });
   }
 
+  bool _isQuantityLine(int index) {
+    final quantity = _items[index].quantity;
+    return quantity != null &&
+        quantity > 1 &&
+        quantity == quantity.roundToDouble();
+  }
+
+  double _unitsAssigned(int index) =>
+      (_assignmentUnits[index] ?? const {}).values.fold(0, (a, b) => a + b);
+
+  void _changeUnits(int itemIndex, String participantId, double delta) {
+    setState(() {
+      final units = {
+        ...(_assignmentUnits[itemIndex] ?? const <String, double>{}),
+      };
+      final next = (units[participantId] ?? 0) + delta;
+      if (next <= 0) {
+        units.remove(participantId);
+      } else {
+        units[participantId] = next;
+      }
+      _assignmentUnits = {..._assignmentUnits, itemIndex: units};
+      _assignments = {..._assignments, itemIndex: units.keys.toList()};
+    });
+  }
+
   void _toggleAssignment(int itemIndex, String participantId) {
+    if (_isQuantityLine(itemIndex)) {
+      // Tapping a quantity line gives one more unit to the paint person.
+      if (_unitsAssigned(itemIndex) < _items[itemIndex].quantity!) {
+        _changeUnits(itemIndex, participantId, 1);
+      }
+      return;
+    }
     setState(() {
       final current = [...(_assignments[itemIndex] ?? const <String>[])];
       if (current.contains(participantId)) {
@@ -865,6 +926,10 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
               for (final entry in _assignments.entries)
                 entry.key: entry.value.where((p) => p != id).toList(),
             };
+            _assignmentUnits = {
+              for (final entry in _assignmentUnits.entries)
+                entry.key: {...entry.value}..remove(id),
+            };
             if (_paintId == id) _paintId = meParticipantId;
           }
         });
@@ -905,15 +970,30 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
           children: [
             TextButton(
               onPressed: () => setState(() {
+                final participants = _orderedParticipantIds;
                 _assignments = {
+                  for (var i = 0; i < _items.length; i++) i: participants,
+                };
+                _assignmentUnits = {
                   for (var i = 0; i < _items.length; i++)
-                    i: _orderedParticipantIds,
+                    if (_isQuantityLine(i))
+                      i: {
+                        for (var p = 0; p < participants.length; p++)
+                          participants[p]:
+                              (_items[i].quantity! ~/ participants.length) +
+                              (p < _items[i].quantity! % participants.length
+                                  ? 1
+                                  : 0),
+                      },
                 };
               }),
               child: const Text('Everything shared'),
             ),
             TextButton(
-              onPressed: () => setState(() => _assignments = {}),
+              onPressed: () => setState(() {
+                _assignments = {};
+                _assignmentUnits = {};
+              }),
               child: const Text('Clear'),
             ),
           ],
@@ -927,10 +1007,13 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
     final item = _items[index];
     final assignees = _assignments[index] ?? const <String>[];
     final unassigned = assignees.isEmpty;
+    final incomplete =
+        unassigned ||
+        (_isQuantityLine(index) && _unitsAssigned(index) != item.quantity);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: AppSectionCard(
-        color: unassigned ? AppPalette.redContainer : null,
+        color: incomplete ? AppPalette.redContainer : null,
         onTap: () => _toggleAssignment(index, _paintId),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -955,7 +1038,28 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
                 ),
               ],
             ),
-            if (unassigned)
+            if (_isQuantityLine(index)) ...[
+              Text(
+                '${_qtyLabel(_unitsAssigned(index))} of '
+                '${_qtyLabel(item.quantity!)} assigned — tap the item to '
+                'give one to ${_nameOf(_paintId)}, or use steppers',
+                style: TextStyle(
+                  color: _unitsAssigned(index) == item.quantity
+                      ? AppPalette.green
+                      : AppPalette.orange,
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final id in _orderedParticipantIds)
+                    _unitStepper(index, id),
+                ],
+              ),
+            ] else if (unassigned)
               const Text(
                 'Not assigned yet',
                 style: TextStyle(color: AppPalette.red, fontSize: 12),
@@ -974,6 +1078,36 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _unitStepper(int itemIndex, String participantId) {
+    final units = _assignmentUnits[itemIndex]?[participantId] ?? 0;
+    return Container(
+      decoration: BoxDecoration(
+        color: units > 0 ? AppPalette.blueContainer : AppPalette.surfaceMuted,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.remove, size: 16),
+            onPressed: units > 0
+                ? () => _changeUnits(itemIndex, participantId, -1)
+                : null,
+          ),
+          Text('${_nameOf(participantId)} ×${_qtyLabel(units)}'),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.add, size: 16),
+            onPressed: _unitsAssigned(itemIndex) < _items[itemIndex].quantity!
+                ? () => _changeUnits(itemIndex, participantId, 1)
+                : null,
+          ),
+        ],
       ),
     );
   }

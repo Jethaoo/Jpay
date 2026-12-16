@@ -281,11 +281,6 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
           const SizedBox(width: 4),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _scanReceipt(),
-        icon: const Icon(Icons.document_scanner_outlined),
-        label: const Text('Scan receipt'),
-      ),
       body: StreamBuilder<List<GroupRecord>>(
         stream: _repository.watchGroups(),
         builder: (context, snapshot) {

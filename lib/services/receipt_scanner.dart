@@ -1,11 +1,57 @@
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
+import '../backend/backend_config.dart';
 import '../backend/backend_models.dart';
+import 'cloud_receipt_scanner.dart';
 
+/// Scans with the cloud vision Worker first and falls back to on-device
+/// ML Kit OCR when the cloud is not configured or the call fails.
 class ReceiptScanner {
-  const ReceiptScanner();
+  final CloudReceiptScanner? _cloud;
+  final Future<ReceiptExtraction> Function(String imagePath) _onDevice;
+
+  ReceiptScanner({
+    CloudReceiptScanner? cloud,
+    Future<ReceiptExtraction> Function(String imagePath)? onDevice,
+  }) : _cloud = cloud,
+       _onDevice = onDevice ?? scanOnDevice;
+
+  /// App-wide scanner built from the RECEIPT_API_URL / RECEIPT_API_TOKEN
+  /// build settings. With either missing it scans on the device only.
+  static final ReceiptScanner shared = ReceiptScanner(
+    cloud:
+        BackendConfig.receiptApiUrl.trim().isEmpty ||
+            BackendConfig.receiptApiToken.trim().isEmpty
+        ? null
+        : CloudReceiptScanner(
+            origin: Uri.parse(BackendConfig.receiptApiUrl.trim()),
+            token: BackendConfig.receiptApiToken.trim(),
+          ),
+  );
 
   Future<ReceiptExtraction> scan(String imagePath) async {
+    final cloud = _cloud;
+    if (cloud == null) return _onDevice(imagePath);
+    try {
+      return await cloud.scan(imagePath);
+    } on CloudReceiptScanException catch (error) {
+      final local = await _onDevice(imagePath);
+      return ReceiptExtraction(
+        rawText: local.rawText,
+        merchant: local.merchant,
+        total: local.total,
+        date: local.date,
+        items: local.items,
+        script: local.script,
+        issues: [
+          '$error Used the on-device scan instead; check every field.',
+          ...local.issues,
+        ],
+      );
+    }
+  }
+
+  static Future<ReceiptExtraction> scanOnDevice(String imagePath) async {
     final image = InputImage.fromFilePath(imagePath);
     final latinRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
     final chineseRecognizer = TextRecognizer(

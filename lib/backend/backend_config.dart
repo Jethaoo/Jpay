@@ -8,6 +8,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 abstract final class BackendConfig {
   static const String d1ApiUrl = String.fromEnvironment('JPAY_D1_API_URL');
+
+  /// Cloud receipt extractor Worker origin, e.g.
+  /// --dart-define=RECEIPT_API_URL=https://receipt-vision.example.workers.dev
+  /// Leave unset to scan receipts on the device only.
+  static const String receiptApiUrl = String.fromEnvironment('RECEIPT_API_URL');
+
+  /// Bearer token the receipt Worker expects (its APP_TOKEN secret).
+  /// Pass it at build time only; never commit it.
+  static const String receiptApiToken = String.fromEnvironment(
+    'RECEIPT_API_TOKEN',
+  );
   static const String supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const String supabasePublishableKey = String.fromEnvironment(
     'SUPABASE_PUBLISHABLE_KEY',

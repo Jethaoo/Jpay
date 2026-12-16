@@ -4,11 +4,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import 'backend_models.dart';
 import 'date_serialization.dart';
+import '../services/jpay_auth_service.dart';
 import 'jpay_repository.dart';
 
 class JpayApiException implements Exception {
@@ -22,7 +22,7 @@ class JpayApiException implements Exception {
 }
 
 class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
-  final SupabaseClient _auth;
+  final JpayTokenProvider _auth;
   final Uri _origin;
   final http.Client _http;
   final bool _ownsClient;
@@ -31,7 +31,6 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
   late final AppLifecycleListener _lifecycle;
   Timer? _poll;
   bool _foreground = true;
-  Future<void>? _refreshingSession;
   static const _uuid = Uuid();
 
   D1JpayRepository(
@@ -104,16 +103,6 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
     return query.stream;
   }
 
-  Future<void> _refreshSession(String original) {
-    if (_auth.auth.currentSession?.accessToken != original) {
-      return Future.value();
-    }
-    return _refreshingSession ??= _auth.auth
-        .refreshSession()
-        .then<void>((_) {})
-        .whenComplete(() => _refreshingSession = null);
-  }
-
   Future<dynamic> _request(
     String method,
     String path, {
@@ -139,24 +128,22 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
       })().timeout(const Duration(seconds: 15));
     }
 
-    final token = _auth.auth.currentSession?.accessToken;
+    final token = _auth.accessToken;
     if (token == null) throw const JpayApiException(401, 'Please sign in.');
     http.Response response;
     try {
       response = await send(token);
     } on TimeoutException {
       if (!retryTransport) rethrow;
-      response = await send(_auth.auth.currentSession?.accessToken ?? token);
+      response = await send(_auth.accessToken ?? token);
     } on http.ClientException {
       if (!retryTransport) rethrow;
-      response = await send(_auth.auth.currentSession?.accessToken ?? token);
+      response = await send(_auth.accessToken ?? token);
     }
     if (response.statusCode == 401) {
-      await _refreshSession(token);
-      final refreshed = _auth.auth.currentSession?.accessToken;
-      if (refreshed != null && refreshed != token) {
-        response = await send(refreshed);
-      }
+      // Cloudflare sessions are long-lived with no refresh token; a 401
+      // means the session is gone, so clear it and return to login.
+      await _auth.onUnauthorized();
     }
     Object? result;
     try {
@@ -197,32 +184,32 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
 
   @override
   Stream<List<GroupRecord>> watchGroups() =>
-      _watch('groups', GroupRecord.fromSupabase);
+      _watch('groups', GroupRecord.fromJson);
   @override
   Stream<List<GroupFriendRecord>> watchFriends(String groupId) =>
-      _watch('groups/$groupId/friends', GroupFriendRecord.fromSupabase);
+      _watch('groups/$groupId/friends', GroupFriendRecord.fromJson);
   @override
   Stream<List<ExpenseRecord>> watchExpenses(String groupId) =>
-      _watch('groups/$groupId/expenses', ExpenseRecord.fromSupabase);
+      _watch('groups/$groupId/expenses', ExpenseRecord.fromJson);
   @override
   Stream<List<ExpenseCategoryRecord>> watchExpenseCategories() =>
-      _watch('categories', ExpenseCategoryRecord.fromSupabase);
+      _watch('categories', ExpenseCategoryRecord.fromJson);
   @override
   Stream<List<ExpenseAttachmentRecord>> watchExpenseAttachments(
     String expenseId,
   ) => _watch(
     'expenses/$expenseId/attachments',
-    ExpenseAttachmentRecord.fromSupabase,
+    ExpenseAttachmentRecord.fromJson,
   );
   @override
   Stream<List<ExpenseShareRecord>> watchExpenseShares(String expenseId) =>
-      _watch('expenses/$expenseId/shares', ExpenseShareRecord.fromSupabase);
+      _watch('expenses/$expenseId/shares', ExpenseShareRecord.fromJson);
   @override
   Stream<List<ExpenseShareRecord>> watchGroupExpenseShares(String groupId) =>
-      _watch('groups/$groupId/shares', ExpenseShareRecord.fromSupabase);
+      _watch('groups/$groupId/shares', ExpenseShareRecord.fromJson);
   @override
   Stream<List<ExpenseShareRecord>> watchAllExpenseShares() =>
-      _watch('shares', ExpenseShareRecord.fromSupabase);
+      _watch('shares', ExpenseShareRecord.fromJson);
 
   @override
   Future<String> createGroup(String name) async {
@@ -243,7 +230,7 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
 
   @override
   Future<GroupFriendRecord> addFriend(String groupId, String name) async =>
-      GroupFriendRecord.fromSupabase(
+      GroupFriendRecord.fromJson(
         await _write(
           'POST',
           'groups/$groupId/friends',
@@ -312,7 +299,7 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
 
   @override
   Future<ExpenseCategoryRecord> createExpenseCategory(String name) async =>
-      ExpenseCategoryRecord.fromSupabase(
+      ExpenseCategoryRecord.fromJson(
         await _write(
           'POST',
           'categories',
@@ -341,7 +328,7 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
         'offset': query.offset,
       },
     ),
-    ExpenseRecord.fromSupabase,
+    ExpenseRecord.fromJson,
   );
 
   @override
@@ -399,7 +386,7 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
 
   @override
   Future<ProfileRecord> getProfile() async =>
-      ProfileRecord.fromSupabase(_object(await _request('GET', 'profile')));
+      ProfileRecord.fromJson(_object(await _request('GET', 'profile')));
 
   @override
   Future<void> updateProfile({

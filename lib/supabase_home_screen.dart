@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_theme.dart';
 import 'backend/backend_config.dart';
 import 'backend/backend_models.dart';
 import 'backend/d1_jpay_repository.dart';
 import 'backend/jpay_repository.dart';
-import 'backend/supabase_jpay_repository.dart';
 import 'network_status.dart';
+import 'services/jpay_auth_service.dart';
 import 'supabase_group_details_screen.dart';
 import 'supabase_profile_screen.dart';
 import 'widgets/app_ui.dart';
@@ -16,9 +15,15 @@ import 'widgets/group_name_dialog.dart';
 
 class SupabaseHomeScreen extends StatefulWidget {
   final JpayRepository? repository;
+  final JpayAuthService? authService;
   final String? userEmail;
 
-  const SupabaseHomeScreen({super.key, this.repository, this.userEmail});
+  const SupabaseHomeScreen({
+    super.key,
+    this.repository,
+    this.authService,
+    this.userEmail,
+  });
 
   @override
   State<SupabaseHomeScreen> createState() => _SupabaseHomeScreenState();
@@ -39,11 +44,11 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
   }
 
   JpayRepository _createRepository() {
-    final client = Supabase.instance.client;
-    if (BackendConfig.d1ApiUrl.isNotEmpty) {
-      return D1JpayRepository(client, Uri.parse(BackendConfig.d1ApiUrl));
+    final authService = widget.authService;
+    if (authService == null) {
+      throw StateError('Jpay requires an auth service.');
     }
-    return SupabaseJpayRepository(client);
+    return D1JpayRepository(authService, Uri.parse(BackendConfig.d1ApiUrl));
   }
 
   @override
@@ -83,7 +88,10 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => SupabaseProfileScreen(repository: _repository),
+        builder: (_) => SupabaseProfileScreen(
+          repository: _repository,
+          authService: widget.authService,
+        ),
       ),
     );
     if (!mounted) return;
@@ -175,10 +183,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final email =
-        widget.userEmail ??
-        Supabase.instance.client.auth.currentUser?.email ??
-        '';
+    final email = widget.userEmail ?? widget.authService?.currentEmail ?? '';
     final now = DateTime.now();
     final monthYear = '${_monthName(now.month)} ${now.year}';
     final profilePhotoUrl = _profilePhotoUrl;

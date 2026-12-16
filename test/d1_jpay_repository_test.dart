@@ -7,16 +7,15 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:jpay/backend/backend_models.dart';
 import 'package:jpay/backend/d1_jpay_repository.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:jpay/services/jpay_auth_service.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'refreshes credentials and reuses the exact draft after a lost reply',
+    'clears the session on 401 and reuses the exact draft after a lost reply',
     () async {
-      final auth = await _auth();
-      addTearDown(auth.dispose);
+      final auth = _FakeTokenProvider();
       final payloads = <String>[];
       final tokens = <String?>[];
       final repository = D1JpayRepository(
@@ -25,8 +24,8 @@ void main() {
         httpClient: MockClient((request) async {
           tokens.add(request.headers['authorization']);
           if (request.url.path == '/v1/profile') {
-            if (request.headers['authorization'] == 'Bearer initial') {
-              return _json({'error': 'Invalid session'}, 401);
+            if (request.headers['authorization'] == 'Bearer initial-token') {
+              return _json({'error': 'Please sign in again'}, 401);
             }
             return _json({'id': 'user', 'display_name': 'Staging'});
           }
@@ -40,8 +39,15 @@ void main() {
         }),
       );
       addTearDown(repository.dispose);
+      await expectLater(
+        repository.getProfile(),
+        throwsA(isA<JpayApiException>()),
+      );
+      expect(auth.unauthorizedCalls, 1);
+      expect(auth.accessToken, isNull);
+      auth.token = 'valid-token';
       expect((await repository.getProfile()).displayName, 'Staging');
-      expect(tokens.take(2), ['Bearer initial', 'Bearer refreshed']);
+      expect(tokens.take(2), ['Bearer initial-token', 'Bearer valid-token']);
       expect(
         await repository.createExpense(
           'group',
@@ -65,8 +71,7 @@ void main() {
 
   test('shares a group stream and refreshes after a write or resume', () async {
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    final auth = await _auth();
-    addTearDown(auth.dispose);
+    final auth = _FakeTokenProvider(token: 'valid-token');
     var name = 'Before';
     var reads = 0;
     final repository = D1JpayRepository(
@@ -114,29 +119,18 @@ http.Response _json(Object value, [int status = 200]) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
-Future<SupabaseClient> _auth() async {
-  final client = SupabaseClient(
-    'https://auth.example.test',
-    'publishable-test',
-    httpClient: MockClient((request) async {
-      final refresh =
-          request.url.queryParameters['grant_type'] == 'refresh_token';
-      return _json({
-        'access_token': refresh ? 'refreshed' : 'initial',
-        'refresh_token': 'fixture',
-        'token_type': 'bearer',
-        'expires_in': 3600,
-        'user': {
-          'id': 'user',
-          'aud': 'authenticated',
-          'created_at': '2026-12-04T00:00:00Z',
-        },
-      });
-    }),
-  );
-  await client.auth.signInWithPassword(
-    email: 'fixture@example.test',
-    password: 'fixture',
-  );
-  return client;
+class _FakeTokenProvider implements JpayTokenProvider {
+  String? token;
+  int unauthorizedCalls = 0;
+
+  _FakeTokenProvider({this.token = 'initial-token'});
+
+  @override
+  String? get accessToken => token;
+
+  @override
+  Future<void> onUnauthorized() async {
+    unauthorizedCalls++;
+    token = null;
+  }
 }

@@ -10,7 +10,7 @@ expenses, and payment history.
 
 ## Features
 
-- Email and password authentication with Supabase Auth
+- Email and password authentication with Cloudflare Workers + D1 sessions
 - Group creation, search, renaming, management, and deletion
 - Per-group friend management
 - Custom participant amounts with an optional explicit equal split
@@ -32,9 +32,9 @@ expenses, and payment history.
 ## Tech stack
 
 - Flutter, Dart, and Material 3
-- Supabase Auth
-- Supabase Postgres with Row Level Security and Realtime
-- Supabase Storage
+- Cloudflare Workers (auth + D1 API, receipt extraction)
+- Cloudflare D1 database
+- Cloudflare R2 private file storage
 - Google Fonts, Image Picker, and Connectivity Plus
 
 ## Project structure
@@ -42,7 +42,7 @@ expenses, and payment history.
 ```text
 lib/
 |-- app_theme.dart                       # Shared dark theme and palette
-|-- backend/                             # Supabase models and repository
+|-- backend/                             # Backend models and D1 repository
 |-- debt_calculations.dart               # Currency and balance helpers
 |-- main.dart                            # App entry point
 |-- supabase_app.dart                    # Authentication and app shell
@@ -61,7 +61,7 @@ reference but are no longer initialized by the active app runtime.
 
 - Flutter SDK compatible with Dart `^3.10.4`
 - Android Studio or another Flutter-compatible editor
-- A Supabase project and Supabase CLI
+- Access to the Jpay Cloudflare Workers (D1 API + receipt extraction)
 
 Check the local setup:
 
@@ -72,38 +72,27 @@ flutter --version
 
 ## Run locally
 
-Install dependencies and pass the public Supabase project values at compile
-time:
+Install dependencies and pass the Worker origins at compile time
+(or keep them in a local, gitignored defines file and use
+`--dart-define-from-file`):
 
 ```powershell
 flutter pub get
 flutter run `
-  --dart-define=SUPABASE_URL=https://PROJECT.supabase.co `
-  --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_REPLACE_ME
+  --dart-define=JPAY_D1_API_URL=https://jpay-production.example.workers.dev `
+  --dart-define=RECEIPT_API_URL=https://receipt-vision.example.workers.dev `
+  --dart-define=RECEIPT_API_TOKEN=REPLACE_ME
 ```
 
-Password recovery is implemented but hidden by default. Enable it only after
-custom SMTP delivery is verified and
-`com.example.jpay://reset-callback/` is allow-listed in the hosted Supabase
-Auth redirect settings:
-
-```powershell
-flutter run `
-  --dart-define=SUPABASE_URL=https://PROJECT.supabase.co `
-  --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_REPLACE_ME `
-  --dart-define=ENABLE_PASSWORD_RECOVERY=true `
-  --dart-define=PASSWORD_RECOVERY_REDIRECT_URL=com.example.jpay://reset-callback/
-```
-
-The redirect define is optional and defaults to the registered Jpay mobile
-scheme shown above.
+Sign-in uses the account password set on the Cloudflare side (at least
+12 characters). Accounts without a password yet use the one-time setup
+code issued for them via "Have a setup code?" on the login screen.
 
 Map service endpoints are configurable without a new build:
 
 ```powershell
 flutter run `
-  --dart-define=SUPABASE_URL=https://PROJECT.supabase.co `
-  --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_REPLACE_ME `
+  --dart-define=JPAY_D1_API_URL=https://jpay-production.example.workers.dev `
   --dart-define=OSM_TILE_URL=https://tile.openstreetmap.org/{z}/{x}/{y}.png `
   --dart-define=NOMINATIM_BASE_URL=https://nominatim.openstreetmap.org `
   --dart-define="MAP_USER_AGENT=Jpay/1.0 (contact@example.com)"
@@ -118,12 +107,10 @@ To target a specific device:
 
 ```powershell
 flutter devices
-flutter run -d <device-id> `
-  --dart-define=SUPABASE_URL=https://PROJECT.supabase.co `
-  --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_REPLACE_ME
+flutter run -d <device-id> --dart-define-from-file=Jpay-release.defines.json
 ```
 
-Never put a database password, service-role key, Supabase secret key, Firebase
+Never put a database password, service-role key, Worker secret, Firebase
 Admin private key, or user password in the Flutter application.
 
 ## Quality checks
@@ -136,9 +123,7 @@ flutter test
 ## Build Android APK
 
 ```powershell
-flutter build apk --release `
-  --dart-define=SUPABASE_URL=https://PROJECT.supabase.co `
-  --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_REPLACE_ME
+flutter build apk --release --dart-define-from-file=Jpay-release.defines.json
 ```
 
 Output: `build/app/outputs/flutter-apk/app-release.apk`
@@ -150,25 +135,22 @@ upload keystore in `android/app/build.gradle.kts`.
 ## Data access model
 
 - Users can read and update only their own profile.
-- Users can create and access only groups they own through Row Level Security.
+- Users can create and access only groups they own; the Worker enforces
+  ownership on every D1 query.
 - Friends, expenses, and shares inherit access from the parent group owner.
-- Expense creation, editing, settlement, and deletion use transactional
-  PostgreSQL functions.
-- Profile images use a private bucket scoped to the authenticated user UUID.
-- Expense proof images use a separate private bucket scoped to the owner UUID;
-  only short-lived signed URLs are shown in the app.
+- Expense creation, editing, settlement, and deletion run as transactional
+  D1 batches in the Worker.
+- Profile and expense proof images live in a private R2 bucket scoped to
+  the owner; only short-lived signed URLs are shown in the app.
 - Receipt OCR runs on the Android device. Only user-reviewed OCR text and
   structured fields are stored for later search.
 
-Apply the versioned files under `supabase/migrations/` whenever the schema or
-access model changes.
+## Backend migration history
 
-## Firebase-to-Supabase migration
-
-The final Firebase snapshot was imported and reconciled on 2026-07-28. The
-installed Android release now uses Supabase Auth, Postgres, Realtime, and
-Storage. Firebase remains available only as a rollback source until the
-Supabase release passes its rollback window.
+The final Firebase snapshot was imported and reconciled on 2026-07-28, first
+to Supabase and then to Cloudflare Workers + D1 + R2 (cutover December 2026).
+The app now signs in against the Cloudflare Worker; Supabase is no longer in
+the app path. The `supabase/` folder is kept as migration history.
 
 See [supabase/README.md](supabase/README.md) and
 [supabase/migration-report.md](supabase/migration-report.md) for the schema,

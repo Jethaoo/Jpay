@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_theme.dart';
 import 'backend/backend_models.dart';
@@ -37,8 +36,7 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
   String? _nameError;
   String? _photoError;
 
-  JpayAuthService get _authService =>
-      widget.authService ?? SupabaseJpayAuthService(Supabase.instance.client);
+  JpayAuthService? get _authService => widget.authService;
 
   bool get _isDirty =>
       _selectedImage != null ||
@@ -175,14 +173,14 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
       ),
     );
     if (confirmed != true) return;
-    await _authService.signOut();
+    await _authService?.signOut();
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
   Widget build(BuildContext context) {
-    final user = Supabase.instance.client.auth.currentUser;
+    final email = _authService?.currentEmail ?? '';
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: _loading
@@ -261,7 +259,7 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
                       ),
                       const SizedBox(height: AppSpacing.xxs),
                       Text(
-                        user?.email ?? '',
+                        email,
                         style: const TextStyle(
                           color: AppPalette.secondaryLabel,
                         ),
@@ -306,7 +304,7 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       TextFormField(
-                        initialValue: user?.email ?? '',
+                        initialValue: email,
                         enabled: false,
                         decoration: const InputDecoration(
                           labelText: 'Email',

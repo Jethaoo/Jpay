@@ -160,8 +160,14 @@ Future<PeopleSnapshot> loadPeopleSnapshot(JpayRepository repository) async {
     }
   }
   final shares = await repository.watchAllExpenseShares().first;
+  // Recent means recently saved, not receipt date: an old receipt
+  // scanned today must appear at the top after saving.
   final recentExpenses = expensesById.values.toList()
-    ..sort((a, b) => b.expenseDate.compareTo(a.expenseDate));
+    ..sort(
+      (a, b) => (b.createdAt ?? b.expenseDate).compareTo(
+        a.createdAt ?? a.expenseDate,
+      ),
+    );
   return PeopleSnapshot(
     groups: groups,
     people: buildPeople(

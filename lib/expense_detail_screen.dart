@@ -4,6 +4,8 @@ import 'app_theme.dart';
 import 'backend/backend_models.dart';
 import 'backend/jpay_repository.dart';
 import 'network_status.dart';
+import 'receipt_inbox.dart';
+import 'scan_split_screen.dart';
 import 'widgets/app_ui.dart';
 
 String _rm(double amount) => 'RM ${amount.toStringAsFixed(2)}';
@@ -267,6 +269,60 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     }
   }
 
+  Future<void> _editSplit() async {
+    final extraction = _extraction;
+    if (extraction == null) return;
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ScanSplitScreen(
+          repository: widget.repository,
+          inbox: ReceiptInbox.shared,
+          draft: ReceiptDraft(
+            id: 'edit-${_expense.id}',
+            createdAt: DateTime.now(),
+            imageFileName: '',
+            mimeType: 'image/jpeg',
+            extraction: extraction,
+            groupId: _expense.groupId,
+          ),
+          editingExpense: _expense,
+          existingShares: _shares,
+          existingAttachments: _attachments,
+          proofUrl: _proofUrl,
+        ),
+      ),
+    );
+    if (changed == true && mounted) {
+      // Revision moved; reload shares and bump local revision.
+      setState(() {
+        _expense = ExpenseRecord(
+          id: _expense.id,
+          groupId: _expense.groupId,
+          title: _expense.title,
+          baseTotal: _expense.baseTotal,
+          taxPercent: _expense.taxPercent,
+          servicePercent: _expense.servicePercent,
+          taxAmount: _expense.taxAmount,
+          serviceAmount: _expense.serviceAmount,
+          totalWithCharges: _expense.totalWithCharges,
+          expenseDate: _expense.expenseDate,
+          merchant: _expense.merchant,
+          notes: _expense.notes,
+          categoryId: _expense.categoryId,
+          categoryName: _expense.categoryName,
+          receiptTotal: _expense.receiptTotal,
+          location: _expense.location,
+          attachmentCount: _expense.attachmentCount,
+          revision: (_expense.revision ?? 0) + 1,
+          createdAt: _expense.createdAt,
+        );
+        _loading = true;
+      });
+      await _load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final extraction = _extraction;
@@ -282,6 +338,12 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       appBar: AppBar(
         title: const Text('Expense'),
         actions: [
+          if (extraction != null && extraction.items.isNotEmpty)
+            IconButton(
+              tooltip: 'Edit split',
+              icon: const Icon(Icons.call_split_outlined),
+              onPressed: _busy ? null : _editSplit,
+            ),
           IconButton(
             tooltip: 'Edit details',
             icon: const Icon(Icons.edit_outlined),

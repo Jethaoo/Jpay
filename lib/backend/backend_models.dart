@@ -61,6 +61,9 @@ class ExpenseRecord {
   final int attachmentCount;
   final int? revision;
 
+  /// When the expense was saved (not the receipt date).
+  final DateTime? createdAt;
+
   const ExpenseRecord({
     required this.id,
     required this.groupId,
@@ -80,6 +83,7 @@ class ExpenseRecord {
     this.location,
     this.attachmentCount = 0,
     this.revision,
+    this.createdAt,
   });
 
   factory ExpenseRecord.fromJson(Map<String, dynamic> json) {
@@ -106,6 +110,7 @@ class ExpenseRecord {
       location: ExpenseLocation.fromExpenseJson(json),
       attachmentCount: (json['attachment_count'] as num?)?.toInt() ?? 0,
       revision: (json['revision'] as num?)?.toInt(),
+      createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
     );
   }
 }

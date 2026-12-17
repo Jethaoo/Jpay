@@ -386,6 +386,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
           ? SupabaseProfileScreen(
               repository: _repository,
               authService: widget.authService,
+              embedded: true,
             )
           : StreamBuilder<List<GroupRecord>>(
               stream: _repository.watchGroups(),
@@ -697,9 +698,9 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     final people = snapshot.people
         .where((person) => person.name.toLowerCase().contains(query))
         .toList();
-    var owing = people.where((person) => person.totalOwed > 0).toList();
-    if (limit != null) owing = owing.take(limit).toList();
-    final settledCount = people.length - owing.length;
+    final allOwing = people.where((person) => person.totalOwed > 0).toList();
+    final owing = limit == null ? allOwing : allOwing.take(limit).toList();
+    final settledCount = people.length - allOwing.length;
     return [
       Row(
         children: [

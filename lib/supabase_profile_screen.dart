@@ -13,11 +13,13 @@ import 'widgets/app_ui.dart';
 class SupabaseProfileScreen extends StatefulWidget {
   final JpayRepository repository;
   final JpayAuthService? authService;
+  final bool embedded;
 
   const SupabaseProfileScreen({
     super.key,
     required this.repository,
     this.authService,
+    this.embedded = false,
   });
 
   @override
@@ -182,7 +184,7 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
   Widget build(BuildContext context) {
     final email = _authService?.currentEmail ?? '';
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: widget.embedded ? null : AppBar(title: const Text('Settings')),
       body: _loading
           ? const AppLoadingList(itemCount: 3)
           : ListView(
@@ -343,6 +345,7 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
                         valueListenable: ThemeController.mode,
                         builder: (context, mode, _) =>
                             SegmentedButton<ThemeMode>(
+                              showSelectedIcon: false,
                               segments: const [
                                 ButtonSegment(
                                   value: ThemeMode.system,

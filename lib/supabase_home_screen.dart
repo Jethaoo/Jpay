@@ -7,6 +7,8 @@ import 'backend/backend_models.dart';
 import 'backend/d1_jpay_repository.dart';
 import 'backend/jpay_repository.dart';
 import 'network_status.dart';
+import 'people.dart';
+import 'person_detail_screen.dart';
 import 'receipt_inbox.dart';
 import 'scan_split_screen.dart';
 import 'services/jpay_auth_service.dart';
@@ -38,6 +40,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
   String _query = '';
   String? _profilePhotoUrl;
   int _inboxCount = 0;
+  PeopleSnapshot? _peopleSnapshot;
 
   @override
   void initState() {
@@ -45,6 +48,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     _repository = widget.repository ?? _createRepository();
     _loadProfilePicture();
     _loadInboxCount();
+    _loadPeople();
   }
 
   JpayRepository _createRepository() {
@@ -74,6 +78,26 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     }
   }
 
+  Future<void> _loadPeople() async {
+    try {
+      final snapshot = await loadPeopleSnapshot(_repository);
+      if (mounted) setState(() => _peopleSnapshot = snapshot);
+    } catch (_) {
+      // Groups stream surfaces load errors; people section is additive.
+    }
+  }
+
+  Future<void> _openPerson(PersonSummary person) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            PersonDetailScreen(repository: _repository, person: person),
+      ),
+    );
+    await _loadPeople();
+  }
+
   Future<void> _scanReceipt({bool forLater = false}) async {
     await startScanSplit(
       context,
@@ -82,6 +106,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
       forLater: forLater,
     );
     await _loadInboxCount();
+    await _loadPeople();
   }
 
   Future<void> _openInbox() async {
@@ -95,6 +120,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
       ),
     );
     await _loadInboxCount();
+    await _loadPeople();
   }
 
   Future<void> _createGroup() async {
@@ -197,8 +223,8 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     );
   }
 
-  void _openGroup(GroupRecord group) {
-    Navigator.push(
+  Future<void> _openGroup(GroupRecord group) async {
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => SupabaseGroupDetailsScreen(
@@ -208,6 +234,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
         ),
       ),
     );
+    await _loadPeople();
   }
 
   void _showError(Object error, String action) {
@@ -381,20 +408,27 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _SummaryCard(
-                      title: 'Active Groups',
-                      value: groups.length.toString(),
-                      icon: Icons.account_balance_wallet_outlined,
+                      title: 'People owing you',
+                      value:
+                          (_peopleSnapshot?.people
+                                      .where((p) => p.totalOwed > 0)
+                                      .length ??
+                                  0)
+                              .toString(),
+                      icon: Icons.people_outline,
                       color: AppPalette.green,
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 24),
+              ..._peopleSection(query),
+              const SizedBox(height: 24),
               Row(
                 children: [
                   Expanded(
                     child: Text(
-                      _query.isEmpty ? 'My Groups' : 'Search results',
+                      _query.isEmpty ? 'Your circles' : 'Search results',
                       style: GoogleFonts.inter(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
@@ -406,7 +440,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                     TextButton.icon(
                       onPressed: _createGroup,
                       icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('New group'),
+                      label: const Text('New circle'),
                     )
                   else
                     Text(
@@ -436,11 +470,146 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                     ),
                   ),
                 ),
+              ..._recentExpensesSection(),
             ],
           );
         },
       ),
     );
+  }
+
+  List<Widget> _peopleSection(String query) {
+    final snapshot = _peopleSnapshot;
+    if (snapshot == null) return const [];
+    final people = snapshot.people
+        .where((person) => person.name.toLowerCase().contains(query))
+        .toList();
+    final owing = people.where((person) => person.totalOwed > 0).toList();
+    final settledCount = people.length - owing.length;
+    return [
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'People who owe you',
+              style: GoogleFonts.inter(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.3,
+              ),
+            ),
+          ),
+          if (settledCount > 0)
+            Text(
+              '$settledCount settled',
+              style: const TextStyle(
+                color: AppPalette.secondaryLabel,
+                fontSize: 12,
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      if (owing.isEmpty)
+        const AppSectionCard(
+          child: Row(
+            children: [
+              Icon(Icons.check_circle, color: AppPalette.green),
+              SizedBox(width: 12),
+              Text('Everyone is settled 🎉'),
+            ],
+          ),
+        )
+      else
+        for (final person in owing)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: AppSectionCard(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: AppPalette.blueContainer,
+                  child: Text(
+                    person.name.isEmpty ? '?' : person.name[0].toUpperCase(),
+                    style: const TextStyle(
+                      color: AppPalette.blue,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                title: Text(
+                  person.name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  [
+                    if (person.oldestUnpaidDate != null)
+                      'since ${person.oldestUnpaidDate!.day}/${person.oldestUnpaidDate!.month}',
+                    ...person.circleNames,
+                  ].join(' · '),
+                ),
+                trailing: Text(
+                  'RM ${person.totalOwed.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                    color: AppPalette.orange,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
+                ),
+                onTap: () => _openPerson(person),
+              ),
+            ),
+          ),
+    ];
+  }
+
+  List<Widget> _recentExpensesSection() {
+    final snapshot = _peopleSnapshot;
+    if (snapshot == null || snapshot.recentExpenses.isEmpty) return const [];
+    final recent = snapshot.recentExpenses.take(5).toList();
+    return [
+      const SizedBox(height: 24),
+      Text(
+        'Recent expenses',
+        style: GoogleFonts.inter(
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.3,
+        ),
+      ),
+      const SizedBox(height: 12),
+      for (final expense in recent)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: AppSectionCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.receipt_long_outlined),
+              title: Text(expense.title),
+              subtitle: Text(
+                [
+                  '${expense.expenseDate.day}/${expense.expenseDate.month}/${expense.expenseDate.year}',
+                  if ((snapshot.circleNameByGroupId[expense.groupId] ?? '')
+                      .isNotEmpty)
+                    snapshot.circleNameByGroupId[expense.groupId]!,
+                ].join(' · '),
+              ),
+              trailing: Text(
+                'RM ${expense.totalWithCharges.toStringAsFixed(2)}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              onTap: () {
+                for (final group in snapshot.groups) {
+                  if (group.id == expense.groupId) {
+                    _openGroup(group);
+                    break;
+                  }
+                }
+              },
+            ),
+          ),
+        ),
+    ];
   }
 
   String _monthName(int month) {

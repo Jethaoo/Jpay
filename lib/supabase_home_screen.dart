@@ -6,6 +6,8 @@ import 'backend/backend_config.dart';
 import 'backend/backend_models.dart';
 import 'backend/d1_jpay_repository.dart';
 import 'backend/jpay_repository.dart';
+import 'expense_detail_screen.dart';
+import 'manual_entry_screen.dart';
 import 'network_status.dart';
 import 'people.dart';
 import 'person_detail_screen.dart';
@@ -372,6 +374,24 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton.icon(
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            ManualEntryScreen(repository: _repository),
+                      ),
+                    );
+                    await _loadPeople();
+                  },
+                  icon: const Icon(Icons.edit_note_outlined),
+                  label: const Text('Manual expense (no receipt)'),
+                ),
+              ),
               if (_inboxCount > 0) ...[
                 const SizedBox(height: 12),
                 AppSectionCard(
@@ -560,6 +580,22 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
               ),
             ),
           ),
+      if (settledCount > 0)
+        ExpansionTile(
+          title: Text('Settled ($settledCount)'),
+          children: [
+            for (final person in people.where((p) => p.totalOwed <= 0))
+              ListTile(
+                leading: const Icon(
+                  Icons.check_circle,
+                  color: AppPalette.green,
+                ),
+                title: Text(person.name),
+                subtitle: Text(person.circleNames.join(' · ')),
+                onTap: () => _openPerson(person),
+              ),
+          ],
+        ),
     ];
   }
 
@@ -598,13 +634,19 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                 'RM ${expense.totalWithCharges.toStringAsFixed(2)}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-              onTap: () {
-                for (final group in snapshot.groups) {
-                  if (group.id == expense.groupId) {
-                    _openGroup(group);
-                    break;
-                  }
-                }
+              onTap: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ExpenseDetailScreen(
+                      repository: _repository,
+                      expense: expense,
+                      circleName:
+                          snapshot.circleNameByGroupId[expense.groupId] ?? '',
+                    ),
+                  ),
+                );
+                await _loadPeople();
               },
             ),
           ),
@@ -653,7 +695,7 @@ class _SearchField extends StatelessWidget {
         onChanged: onChanged,
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
-          hintText: 'Search for groups',
+          hintText: 'Search people or circles',
           prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: query.isEmpty
               ? null

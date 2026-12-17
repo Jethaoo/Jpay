@@ -9,6 +9,7 @@ import 'app_theme.dart';
 import 'backend/backend_models.dart';
 import 'backend/jpay_repository.dart';
 import 'debt_calculations.dart';
+import 'expense_detail_screen.dart';
 import 'network_status.dart';
 import 'services/expense_map_launcher.dart';
 import 'services/receipt_scanner.dart';
@@ -112,15 +113,14 @@ class _SupabaseGroupDetailsScreenState
     List<ExpenseShareRecord> shares,
     List<GroupFriendRecord> friends,
   ) async {
+    // Expense Detail carries Edit split (items/re-assign) for scanned
+    // expenses; the old amount editor is no longer the entry point.
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) => _ExpenseEditorDialog(
-          groupId: widget.groupId,
+        builder: (_) => ExpenseDetailScreen(
           repository: widget.repository,
-          friends: friends,
           expense: expense,
-          existingShares: shares,
         ),
       ),
     );

@@ -747,6 +747,8 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
                   'Items + extras differ from the total by ${_rm(reconciliationGap.abs())}. '
                   'The difference is spread proportionally so shares still add up.',
             ),
+          _ReceiptPreview(imageFile: widget.inbox.imageFile(widget.draft)),
+          const SizedBox(height: 16),
           AppSectionCard(
             child: Column(
               children: [
@@ -1250,6 +1252,83 @@ class _Banner extends StatelessWidget {
           Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
         ],
       ),
+    );
+  }
+}
+
+/// Receipt thumbnail pinned above the split form; tap for full-screen
+/// pinch-zoom so extracted items can be checked against the photo.
+class _ReceiptPreview extends StatelessWidget {
+  final Future<File> imageFile;
+
+  const _ReceiptPreview({required this.imageFile});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<File>(
+      future: imageFile,
+      builder: (context, snapshot) {
+        final file = snapshot.data;
+        if (file == null) return const SizedBox.shrink();
+        return AppSectionCard(
+          padding: EdgeInsets.zero,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (context) => Dialog.fullscreen(
+                child: Scaffold(
+                  appBar: AppBar(title: const Text('Receipt')),
+                  body: InteractiveViewer(
+                    minScale: 0.5,
+                    maxScale: 5,
+                    child: Center(child: Image.file(file)),
+                  ),
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: const BorderRadius.horizontal(
+                    left: Radius.circular(16),
+                  ),
+                  child: Image.file(
+                    file,
+                    width: 72,
+                    height: 96,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const SizedBox(
+                      width: 72,
+                      height: 96,
+                      child: Icon(Icons.receipt_outlined),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Receipt photo',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        'Tap to zoom and check items',
+                        style: TextStyle(color: AppPalette.secondaryLabel),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.zoom_in_outlined),
+                const SizedBox(width: 16),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

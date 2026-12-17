@@ -97,7 +97,13 @@ abstract final class SplitEngine {
     }
 
     final shares = Map<String, int>.of(subtotals);
-    if (extrasCents != 0 && participantIds.isNotEmpty) {
+    // Whole-bill extras (tax/service/discount) follow assigned food only:
+    // before anything is assigned nobody gets a share of the discount.
+    final assignedSubtotal = subtotals.values.fold(
+      0,
+      (sum, cents) => sum + cents,
+    );
+    if (extrasCents != 0 && participantIds.isNotEmpty && assignedSubtotal > 0) {
       final extras = _allocate(
         extrasCents,
         _weights(subtotals, participantIds),

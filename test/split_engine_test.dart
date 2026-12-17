@@ -164,6 +164,37 @@ void main() {
     });
   });
 
+  test('whole-bill discount follows assigned food only', () {
+    // RM55.10 of food, RM5.50 whole-bill discount, total RM49.60.
+    final items = [
+      const SplitItem(amountCents: 4010, assigneeIds: []),
+      const SplitItem(amountCents: 1500, assigneeIds: []),
+    ];
+    final none = SplitEngine.items(
+      items: items,
+      participantIds: ['me', 'friend'],
+      extrasCents: -550,
+      totalCents: 4960,
+    );
+    expect(none.sharesCents, {'me': 0, 'friend': 0});
+    expect(none.remainingCents, 4960);
+
+    final assigned = SplitEngine.items(
+      items: [
+        const SplitItem(amountCents: 4010, assigneeIds: ['me']),
+        const SplitItem(amountCents: 1500, assigneeIds: ['friend']),
+      ],
+      participantIds: ['me', 'friend'],
+      extrasCents: -550,
+      totalCents: 4960,
+    );
+    // Discount proportional to food: me bears most of it.
+    expect(assigned.sharesCents['me'], lessThan(4010 - 275));
+    expect(assigned.sharesCents['friend'], greaterThan(1500 - 275));
+    expect(assigned.allocatedCents, 4960);
+    expect(assigned.isComplete, isTrue);
+  });
+
   test('money helpers round-trip', () {
     expect(toCents(23.50), 2350);
     expect(toCents(0.1 + 0.2), 30);

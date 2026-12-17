@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app_theme.dart';
+import 'expense_detail_screen.dart';
 import 'backend/jpay_repository.dart';
 import 'network_status.dart';
 import 'people.dart';
@@ -99,6 +100,20 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     } finally {
       if (mounted) setState(() => _settling = false);
     }
+  }
+
+  Future<void> _openExpense(PersonShare share) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ExpenseDetailScreen(
+          repository: widget.repository,
+          expense: share.expense!,
+          circleName: share.circleName,
+        ),
+      ),
+    );
+    await _reload();
   }
 
   Future<void> _showReminder() async {
@@ -224,15 +239,20 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
               padding: const EdgeInsets.only(bottom: 10),
               child: AppSectionCard(
                 padding: EdgeInsets.zero,
-                child: CheckboxListTile(
-                  value: _selectedShareIds.contains(share.share.id),
-                  onChanged: (value) => setState(() {
-                    if (value == true) {
-                      _selectedShareIds.add(share.share.id);
-                    } else {
-                      _selectedShareIds.remove(share.share.id);
-                    }
-                  }),
+                child: ListTile(
+                  onTap: share.expense == null
+                      ? null
+                      : () => _openExpense(share),
+                  leading: Checkbox(
+                    value: _selectedShareIds.contains(share.share.id),
+                    onChanged: (value) => setState(() {
+                      if (value == true) {
+                        _selectedShareIds.add(share.share.id);
+                      } else {
+                        _selectedShareIds.remove(share.share.id);
+                      }
+                    }),
+                  ),
                   title: Text(share.expense?.title ?? 'Expense'),
                   subtitle: Text(
                     [
@@ -243,7 +263,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                         share.share.description,
                     ].join(' · '),
                   ),
-                  secondary: Text(
+                  trailing: Text(
                     _rm(share.share.amount),
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
@@ -263,6 +283,9 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                 child: AppSectionCard(
                   padding: EdgeInsets.zero,
                   child: ListTile(
+                    onTap: share.expense == null
+                        ? null
+                        : () => _openExpense(share),
                     leading: const Icon(
                       Icons.check_circle,
                       color: AppPalette.green,

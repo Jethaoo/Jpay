@@ -102,3 +102,27 @@ All endpoints enforce `owner_id = session account` like today.
 
 Rollback: until step 7's cleanup, the old tables are untouched and the
 old app version keeps working against them.
+
+## Phase 5 migration — executed 2026-12-17
+
+Approved by Jpay after merge preview. Backup exported first (all tables,
+counts verified: 4 groups, 16 friends, 63 expenses, 176 shares,
+19 attachments).
+
+Result:
+- `people` 15 rows (16 friend rows; Jun Xiang merged across TARUMT + 6'HA),
+  `circles` 4 (ids reuse group ids), `circle_members` 16.
+- All 63 expenses backfilled with `owner_id` + `circle_id`;
+  all 176 shares backfilled with `person_id`; zero missing.
+- Balances verified identical before/after: unpaid total RM167.65,
+  per-person amounts unchanged.
+- Sync triggers keep new tables consistent with worker writes until the
+  Worker API moves to people/circles natively:
+  `trg_groups_circle_ins/upd/del`, `trg_friends_people_ins/del`,
+  `trg_expenses_circle_ins`, `trg_shares_person_ins`.
+  Verified with a temporary group/friend/expense/share, then cleaned up;
+  counts returned to 15/4/63/176 and RM167.65.
+- Old tables untouched; app continues on groups API while presenting
+  people-first UI. Worker source is not in this repo, so native
+  people/circles endpoints are deferred until that source is available;
+  triggers prevent drift in the meantime.

@@ -202,13 +202,25 @@ class ScanSplitScreen extends StatefulWidget {
   final ReceiptDraft draft;
   final ReceiptScanner? scanner;
 
+  /// Edit mode: reopen a saved expense's split and update it in place.
+  final ExpenseRecord? editingExpense;
+  final List<ExpenseShareRecord> existingShares;
+  final List<ExpenseAttachmentRecord> existingAttachments;
+  final String? proofUrl;
+
   const ScanSplitScreen({
     super.key,
     required this.repository,
     required this.inbox,
     required this.draft,
     this.scanner,
+    this.editingExpense,
+    this.existingShares = const [],
+    this.existingAttachments = const [],
+    this.proofUrl,
   });
+
+  bool get isEditing => editingExpense != null;
 
   @override
   State<ScanSplitScreen> createState() => _ScanSplitScreenState();
@@ -247,6 +259,25 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
         entry.key: {...entry.value},
     };
     _participantIds.addAll(widget.draft.participantIds);
+    if (widget.isEditing) {
+      final extraction = widget.draft.extraction;
+      if (extraction != null) {
+        _assignments = {
+          for (final entry in extraction.itemAssignments.entries)
+            entry.key: [...entry.value],
+        };
+        _assignmentUnits = {
+          for (final entry in extraction.itemAssignmentUnits.entries)
+            entry.key: {...entry.value},
+        };
+        for (final ids in _assignments.values) {
+          _participantIds.addAll(ids);
+        }
+      }
+      for (final share in widget.existingShares) {
+        if (share.friendId != null) _participantIds.add(share.friendId!);
+      }
+    }
     _load();
   }
 
@@ -283,9 +314,11 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
         if (_items.isEmpty) _mode = SplitMode.equal;
         _scanning = false;
       });
-      final initialGroup = groups.any((g) => g.id == widget.draft.groupId)
-          ? widget.draft.groupId
-          : (groups.isEmpty ? null : groups.first.id);
+      final initialGroup =
+          widget.editingExpense?.groupId ??
+          (groups.any((g) => g.id == widget.draft.groupId)
+              ? widget.draft.groupId
+              : (groups.isEmpty ? null : groups.first.id));
       if (initialGroup != null) await _selectGroup(initialGroup);
       if (mounted) setState(() => _loading = false);
     } catch (error) {
@@ -445,6 +478,10 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
       ).showSnackBar(SnackBar(content: Text(blocker)));
       return;
     }
+    if (widget.isEditing) {
+      await _saveEdit();
+      return;
+    }
     setState(() => _saving = true);
     final expenseId = const Uuid().v4();
     final attachmentId = const Uuid().v4();
@@ -540,6 +577,133 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
         SnackBar(
           content: Text(
             networkAwareErrorMessage(error, action: 'save this split'),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _saveEdit() async {
+    final expense = widget.editingExpense!;
+    if (expense.revision == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Reload this expense before editing.')),
+      );
+      return;
+    }
+    final result = _result;
+    final existingByFriend = {
+      for (final share in widget.existingShares)
+        if (share.friendId != null) share.friendId!: share,
+    };
+    // Paid-share guard: changing or removing a paid share returns it to
+    // unpaid (new share id), only after explicit confirmation.
+    final changedPaid = <String>[];
+    for (final share in widget.existingShares.where((s) => s.paid)) {
+      final newCents = share.friendId == null
+          ? 0
+          : result.sharesCents[share.friendId] ?? 0;
+      if (newCents != toCents(share.amount)) {
+        changedPaid.add(
+          '${share.friendName}: ${_rm(toCents(share.amount))} paid'
+          ' -> ${_rm(newCents)}',
+        );
+      }
+    }
+    if (changedPaid.isNotEmpty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Paid shares will change'),
+          content: Text(
+            '${changedPaid.join('\n')}\n\n'
+            'These shares were already paid. Saving returns them to '
+            'unpaid at the new amount.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Save anyway'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    setState(() => _saving = true);
+    try {
+      final extraction = _currentExtraction();
+      final shares = <ExpenseShareDraft>[];
+      for (final entry in result.sharesCents.entries) {
+        if (entry.key == meParticipantId || entry.value <= 0) continue;
+        final existing = existingByFriend[entry.key];
+        final keepId =
+            existing != null &&
+            (!existing.paid || toCents(existing.amount) == entry.value);
+        final sharedItems = <String>[
+          for (var i = 0; i < _items.length; i++)
+            if ((_assignments[i] ?? const []).contains(entry.key))
+              (_assignmentUnits[i]?[entry.key] ?? 1) > 1
+                  ? '${_items[i].description} ×${_qtyLabel(_assignmentUnits[i]![entry.key]!)}'
+                  : _items[i].description,
+        ];
+        shares.add(
+          ExpenseShareDraft(
+            shareId: keepId ? existing.id : null,
+            friendId: entry.key,
+            friendName: _nameOf(entry.key),
+            description: _mode == SplitMode.items ? sharedItems.join(', ') : '',
+            baseAmount: entry.value / 100,
+          ),
+        );
+      }
+      final merchant = _merchantController.text.trim();
+      await widget.repository.updateExpense(
+        expense.id,
+        ExpenseDraft(
+          id: expense.id,
+          title: merchant.isEmpty ? expense.title : merchant,
+          merchant: merchant,
+          notes: expense.notes,
+          categoryId: expense.categoryId,
+          receiptTotal: _totalCents / 100,
+          location: expense.location,
+          attachments: [
+            for (var i = 0; i < widget.existingAttachments.length; i++)
+              ExpenseAttachmentDraft(
+                id: widget.existingAttachments[i].id,
+                storagePath: widget.existingAttachments[i].storagePath,
+                originalFilename:
+                    widget.existingAttachments[i].originalFilename,
+                mimeType: widget.existingAttachments[i].mimeType,
+                sizeBytes: widget.existingAttachments[i].sizeBytes,
+                sortOrder: i,
+                extraction: i == 0
+                    ? extraction
+                    : widget.existingAttachments[i].extraction,
+              ),
+          ],
+          expenseDate: _date,
+          shares: shares,
+          revision: expense.revision,
+        ),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Split updated')));
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            networkAwareErrorMessage(error, action: 'update this split'),
           ),
         ),
       );
@@ -720,12 +884,13 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Review & split'),
+        title: Text(widget.isEditing ? 'Edit split' : 'Review & split'),
         actions: [
-          TextButton(
-            onPressed: _saving ? null : _saveForLater,
-            child: const Text('Save for later'),
-          ),
+          if (!widget.isEditing)
+            TextButton(
+              onPressed: _saving ? null : _saveForLater,
+              child: const Text('Save for later'),
+            ),
         ],
       ),
       body: ListView(
@@ -747,7 +912,12 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
                   'Items + extras differ from the total by ${_rm(reconciliationGap.abs())}. '
                   'The difference is spread proportionally so shares still add up.',
             ),
-          _ReceiptPreview(imageFile: widget.inbox.imageFile(widget.draft)),
+          _ReceiptPreview(
+            imageFile: widget.isEditing
+                ? null
+                : widget.inbox.imageFile(widget.draft),
+            proofUrl: widget.proofUrl,
+          ),
           const SizedBox(height: 16),
           AppSectionCard(
             child: Column(
@@ -1259,75 +1429,86 @@ class _Banner extends StatelessWidget {
 /// Receipt thumbnail pinned above the split form; tap for full-screen
 /// pinch-zoom so extracted items can be checked against the photo.
 class _ReceiptPreview extends StatelessWidget {
-  final Future<File> imageFile;
+  final Future<File>? imageFile;
+  final String? proofUrl;
 
-  const _ReceiptPreview({required this.imageFile});
+  const _ReceiptPreview({this.imageFile, this.proofUrl});
+
+  Widget _image(ImageProvider provider, {double? width, double? height}) {
+    return Image(
+      image: provider,
+      width: width,
+      height: height,
+      fit: width == null ? BoxFit.contain : BoxFit.cover,
+      errorBuilder: (_, _, _) => SizedBox(
+        width: width,
+        height: height,
+        child: const Icon(Icons.receipt_outlined),
+      ),
+    );
+  }
+
+  Widget _card(BuildContext context, ImageProvider provider) {
+    return AppSectionCard(
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (context) => Dialog.fullscreen(
+            child: Scaffold(
+              appBar: AppBar(title: const Text('Receipt')),
+              body: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 5,
+                child: Center(child: _image(provider)),
+              ),
+            ),
+          ),
+        ),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(16),
+              ),
+              child: _image(provider, width: 72, height: 96),
+            ),
+            const SizedBox(width: 16),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Receipt photo',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  SizedBox(height: 4),
+                  Text(
+                    'Tap to zoom and check items',
+                    style: TextStyle(color: AppPalette.secondaryLabel),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.zoom_in_outlined),
+            const SizedBox(width: 16),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (proofUrl != null) return _card(context, NetworkImage(proofUrl!));
+    if (imageFile == null) return const SizedBox.shrink();
     return FutureBuilder<File>(
       future: imageFile,
       builder: (context, snapshot) {
         final file = snapshot.data;
         if (file == null) return const SizedBox.shrink();
-        return AppSectionCard(
-          padding: EdgeInsets.zero,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => showDialog<void>(
-              context: context,
-              builder: (context) => Dialog.fullscreen(
-                child: Scaffold(
-                  appBar: AppBar(title: const Text('Receipt')),
-                  body: InteractiveViewer(
-                    minScale: 0.5,
-                    maxScale: 5,
-                    child: Center(child: Image.file(file)),
-                  ),
-                ),
-              ),
-            ),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: const BorderRadius.horizontal(
-                    left: Radius.circular(16),
-                  ),
-                  child: Image.file(
-                    file,
-                    width: 72,
-                    height: 96,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox(
-                      width: 72,
-                      height: 96,
-                      child: Icon(Icons.receipt_outlined),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Receipt photo',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Tap to zoom and check items',
-                        style: TextStyle(color: AppPalette.secondaryLabel),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.zoom_in_outlined),
-                const SizedBox(width: 16),
-              ],
-            ),
-          ),
-        );
+        return _card(context, FileImage(file));
       },
     );
   }

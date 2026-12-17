@@ -1,8 +1,9 @@
 # Jpay
 
-Jpay is a Flutter app for tracking shared expenses and outstanding balances
-with friends. Each trip, household, or event has its own group, participants,
-expenses, and payment history.
+Jpay is a scan-first Flutter app for splitting bills with friends and
+tracking who owes you what. Snap a receipt, assign each dish to whoever
+ordered it, and balances roll up per person across all your circles —
+the same gangs you always eat with.
 
 <p align="center">
   <img src="assets/branding/jpay_app_icon_1024.png" alt="Jpay app icon" width="160">
@@ -10,30 +11,40 @@ expenses, and payment history.
 
 ## Features
 
+- **Scan & split**: photograph or import a receipt; a Cloudflare Workers AI
+  vision model extracts merchant, date, items with quantities, tax, service
+  charge, discount, rounding, and total as structured JSON
+- **Item-level assignment**: pick a person, tap their dishes; shared dishes
+  and per-unit quantities (2x the same food ordered by two friends) split
+  exactly, with tax/service/discount spread proportionally to each
+  person's food and cent-exact reconciliation to the receipt total
+- **Snap for later**: capture now, split when free — a local receipt inbox
+  keeps drafts with partial assignment state
+- Equal and custom-amount split modes on the same screen
+- **People-first balances**: one balance per person across all circles,
+  with unpaid expenses, what they had, paid history, settle all or
+  selected (friends pay in full; no partial payments), and a copyable
+  reminder message
+- **Circles**: saved participant shortcuts (the old groups), with members,
+  expenses, and outstanding totals
+- Expense detail with receipt photo, items with assignees, shares with
+  paid status, edit details, and delete
+- Manual expense entry for no-receipt spending (Equal | Custom)
 - Email and password authentication with Cloudflare Workers + D1 sessions
-- Group creation, search, renaming, management, and deletion
-- Per-group friend management
-- Custom participant amounts with an optional explicit equal split
-- Add and edit expenses with notes, tax, and service charges
-- Private receipt, invoice, product-photo, and screenshot proof (up to five)
-- On-device Latin and Chinese receipt OCR with reviewed merchant, total, date,
-  item, and searchable raw-text extraction
-- Optional current, searched, or map-pinned transaction locations
+  (one-time setup codes for new accounts)
+- Private receipt proof in Cloudflare R2 with short-lived signed URLs
 - Preset and reusable custom expense categories
-- Per-group merchant, date, category, location, proof, and receipt-text search
-- OpenStreetMap-backed transaction map and place picker
-- Track individual shares and paid or unpaid status
-- Mark one share or all shares for a friend as paid
-- Familiar month dashboard with compact group and outstanding summaries
-- Collapsible outstanding balances and chronological expense history
+- Optional transaction locations with OpenStreetMap-backed map and
+  place picker
 - Profile display name and private profile-picture storage
 - iOS-inspired OLED dark theme with graphite surfaces and system-blue actions
 
 ## Tech stack
 
 - Flutter, Dart, and Material 3
-- Cloudflare Workers (auth + D1 API, receipt extraction)
-- Cloudflare D1 database
+- Cloudflare Workers (auth + D1 API; receipt extraction on Workers AI)
+- Cloudflare D1 database (people, circles, expenses, shares; sync triggers
+  keep people/circles consistent with group-based writes)
 - Cloudflare R2 private file storage
 - Google Fonts, Image Picker, and Connectivity Plus
 
@@ -42,20 +53,34 @@ expenses, and payment history.
 ```text
 lib/
 |-- app_theme.dart                       # Shared dark theme and palette
-|-- backend/                             # Backend models and D1 repository
-|-- debt_calculations.dart               # Currency and balance helpers
-|-- main.dart                            # App entry point
+|-- backend/
+|   |-- backend_models.dart              # Records, drafts, receipt extraction
+|   |-- d1_jpay_repository.dart          # Cloudflare Worker API client
+|   |-- jpay_repository.dart             # Repository interface
+|   `-- split_engine.dart                # Cent-exact Items/Equal/Custom math
+|-- services/jpay_auth_service.dart      # Cloudflare session auth
+|-- supabase_home_screen.dart            # People-first home, circles, recent
+|-- scan_split_screen.dart               # Scan, receipt inbox, review & split
+|-- receipt_inbox.dart                   # Local snap-for-later drafts
+|-- people.dart                          # Per-person balance aggregation
+|-- person_detail_screen.dart            # Settle all/selected, reminders
+|-- expense_detail_screen.dart           # Receipt, items, shares, edit/delete
+|-- manual_entry_screen.dart             # No-receipt expense entry
+|-- supabase_group_details_screen.dart   # Circle detail (legacy group screen)
 |-- supabase_app.dart                    # Authentication and app shell
-|-- supabase_home_screen.dart            # Group search and management
-|-- supabase_group_details_screen.dart   # Expenses, friends, and balances
 `-- supabase_profile_screen.dart         # Account and profile pictures
+
+docs/
+|-- scan-first-refactor-plan.md          # Refactor plan and phase record
+`-- people-circles-schema.md             # People/circles schema + migration
 
 supabase/                                # Schema and migration records
 tools/migration/                         # Secure migration utilities
 ```
 
-The former Firebase screens and configuration remain temporarily as rollback
-reference but are no longer initialized by the active app runtime.
+File names still carry the `supabase_` prefix from the previous backend;
+renaming is cosmetic and deferred. The former Firebase screens remain as
+rollback reference but are no longer initialized by the active runtime.
 
 ## Requirements
 
@@ -142,8 +167,9 @@ upload keystore in `android/app/build.gradle.kts`.
   D1 batches in the Worker.
 - Profile and expense proof images live in a private R2 bucket scoped to
   the owner; only short-lived signed URLs are shown in the app.
-- Receipt OCR runs on the Android device. Only user-reviewed OCR text and
-  structured fields are stored for later search.
+- Receipt extraction runs in a Cloudflare Worker (Workers AI vision model);
+  the app sends the photo and stores the reviewed structured result,
+  including item assignments, with the expense proof.
 
 ## Backend migration history
 
@@ -155,3 +181,11 @@ the app path. The `supabase/` folder is kept as migration history.
 See [supabase/README.md](supabase/README.md) and
 [supabase/migration-report.md](supabase/migration-report.md) for the schema,
 aggregate reconciliation results, and remaining safeguards.
+
+In December 2026 the app was refactored scan-first (phases 1-5): split
+engine, scan/inbox/assignment UI, people-first home and settlement,
+manual entry and expense detail, and an additive D1 migration to
+`people` / `circles` / `circle_members` with balances verified identical
+before and after. See
+[docs/scan-first-refactor-plan.md](docs/scan-first-refactor-plan.md) and
+[docs/people-circles-schema.md](docs/people-circles-schema.md).

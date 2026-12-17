@@ -43,6 +43,8 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
   String? _profilePhotoUrl;
   int _inboxCount = 0;
   PeopleSnapshot? _peopleSnapshot;
+  int _tab = 0;
+  bool _circlesShowExpenses = false;
 
   @override
   void initState() {
@@ -243,6 +245,57 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     );
   }
 
+  Future<void> _openScanSheet() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.document_scanner_outlined),
+              title: const Text('Scan receipt'),
+              onTap: () => Navigator.pop(context, 'scan'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Snap for later'),
+              onTap: () => Navigator.pop(context, 'later'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_note_outlined),
+              title: const Text('Manual expense (no receipt)'),
+              onTap: () => Navigator.pop(context, 'manual'),
+            ),
+            if (_inboxCount > 0)
+              ListTile(
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: Text('Receipt inbox ($_inboxCount waiting)'),
+                onTap: () => Navigator.pop(context, 'inbox'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'scan':
+        await _scanReceipt();
+      case 'later':
+        await _scanReceipt(forLater: true);
+      case 'inbox':
+        await _openInbox();
+      case 'manual':
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ManualEntryScreen(repository: _repository),
+          ),
+        );
+        await _loadPeople();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final email = widget.userEmail ?? widget.authService?.currentEmail ?? '';
@@ -266,7 +319,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
             ),
             Text(
               monthYear,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppPalette.secondaryLabel,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
@@ -307,201 +360,345 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
           const SizedBox(width: 4),
         ],
       ),
-      body: StreamBuilder<List<GroupRecord>>(
-        stream: _repository.watchGroups(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return AppErrorState(
-              message: networkAwareErrorMessage(
-                snapshot.error!,
-                action: 'load your groups',
-              ),
-            );
-          }
-          if (!snapshot.hasData) {
-            return const AppLoadingList(itemCount: 4);
-          }
-
-          final serverGroups = snapshot.data!;
-          _hiddenGroupIds.removeWhere(
-            (id) => !serverGroups.any((group) => group.id == id),
-          );
-          final groups = serverGroups
-              .where((group) => !_hiddenGroupIds.contains(group.id))
-              .toList();
-          final query = _query.toLowerCase();
-          final visible = groups
-              .where((group) => group.name.toLowerCase().contains(query))
-              .toList();
-          final totalOwed = groups.fold<double>(
-            0,
-            (total, group) => total + group.totalOwed,
-          );
-
-          return ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 104),
-            children: [
-              _SearchField(
-                controller: _searchController,
-                query: _query,
-                onChanged: (value) => setState(() => _query = value.trim()),
-                onClear: () {
-                  _searchController.clear();
-                  setState(() => _query = '');
-                },
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => _scanReceipt(),
-                      icon: const Icon(Icons.document_scanner_outlined),
-                      label: const Text('Scan receipt'),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _openScanSheet,
+        tooltip: 'Scan',
+        child: const Icon(Icons.document_scanner_outlined),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+      bottomNavigationBar: BottomAppBar(
+        height: 76,
+        padding: EdgeInsets.zero,
+        shape: const CircularNotchedRectangle(),
+        notchMargin: 8,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            _navItem(0, Icons.home_outlined, 'Home'),
+            _navItem(1, Icons.group_outlined, 'Circles'),
+            const SizedBox(width: 56),
+            _navItem(2, Icons.people_outline, 'People'),
+            _navItem(3, Icons.settings_outlined, 'Settings'),
+          ],
+        ),
+      ),
+      body: _tab == 3
+          ? SupabaseProfileScreen(
+              repository: _repository,
+              authService: widget.authService,
+            )
+          : StreamBuilder<List<GroupRecord>>(
+              stream: _repository.watchGroups(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return AppErrorState(
+                    message: networkAwareErrorMessage(
+                      snapshot.error!,
+                      action: 'load your groups',
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _scanReceipt(forLater: true),
-                      icon: const Icon(Icons.photo_camera_outlined),
-                      label: const Text('Snap for later'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: TextButton.icon(
-                  onPressed: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            ManualEntryScreen(repository: _repository),
-                      ),
-                    );
-                    await _loadPeople();
-                  },
-                  icon: const Icon(Icons.edit_note_outlined),
-                  label: const Text('Manual expense (no receipt)'),
-                ),
-              ),
-              if (_inboxCount > 0) ...[
-                const SizedBox(height: 12),
-                AppSectionCard(
-                  onTap: _openInbox,
-                  child: Row(
+                  );
+                }
+                if (!snapshot.hasData) {
+                  return const AppLoadingList(itemCount: 4);
+                }
+
+                final serverGroups = snapshot.data!;
+                _hiddenGroupIds.removeWhere(
+                  (id) => !serverGroups.any((group) => group.id == id),
+                );
+                final groups = serverGroups
+                    .where((group) => !_hiddenGroupIds.contains(group.id))
+                    .toList();
+                final query = _query.toLowerCase();
+                final visible = groups
+                    .where((group) => group.name.toLowerCase().contains(query))
+                    .toList();
+                final totalOwed = groups.fold<double>(
+                  0,
+                  (total, group) => total + group.totalOwed,
+                );
+
+                if (_tab == 1) return _circlesTab(groups, visible, query);
+                if (_tab == 2) {
+                  return ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 104),
                     children: [
-                      const Icon(
-                        Icons.receipt_long_outlined,
-                        color: AppPalette.orange,
+                      _SearchField(
+                        controller: _searchController,
+                        query: _query,
+                        onChanged: (value) =>
+                            setState(() => _query = value.trim()),
+                        onClear: () {
+                          _searchController.clear();
+                          setState(() => _query = '');
+                        },
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          '$_inboxCount receipt${_inboxCount == 1 ? '' : 's'} waiting to split',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                      const SizedBox(height: 20),
+                      ..._peopleSection(query),
+                    ],
+                  );
+                }
+                return ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 104),
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () => _scanReceipt(),
+                            icon: const Icon(Icons.document_scanner_outlined),
+                            label: const Text('Scan receipt'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _scanReceipt(forLater: true),
+                            icon: const Icon(Icons.photo_camera_outlined),
+                            label: const Text('Snap for later'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  ManualEntryScreen(repository: _repository),
+                            ),
+                          );
+                          await _loadPeople();
+                        },
+                        icon: const Icon(Icons.edit_note_outlined),
+                        label: const Text('Manual expense (no receipt)'),
+                      ),
+                    ),
+                    if (_inboxCount > 0) ...[
+                      const SizedBox(height: 12),
+                      AppSectionCard(
+                        onTap: _openInbox,
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.receipt_long_outlined,
+                              color: AppPalette.orange,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                '$_inboxCount receipt${_inboxCount == 1 ? '' : 's'} waiting to split',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right_rounded),
+                          ],
                         ),
                       ),
-                      const Icon(Icons.chevron_right_rounded),
                     ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: _SummaryCard(
-                      title: 'Outstanding to you',
-                      value: 'RM ${totalOwed.toStringAsFixed(2)}',
-                      icon: Icons.account_balance_wallet_outlined,
-                      color: AppPalette.orange,
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _SummaryCard(
+                            title: 'Outstanding to you',
+                            value: 'RM ${totalOwed.toStringAsFixed(2)}',
+                            icon: Icons.account_balance_wallet_outlined,
+                            color: AppPalette.orange,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _SummaryCard(
+                            title: 'People owing you',
+                            value:
+                                (_peopleSnapshot?.people
+                                            .where((p) => p.totalOwed > 0)
+                                            .length ??
+                                        0)
+                                    .toString(),
+                            icon: Icons.people_outline,
+                            color: AppPalette.green,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _SummaryCard(
-                      title: 'People owing you',
-                      value:
-                          (_peopleSnapshot?.people
-                                      .where((p) => p.totalOwed > 0)
-                                      .length ??
-                                  0)
-                              .toString(),
-                      icon: Icons.people_outline,
-                      color: AppPalette.green,
-                    ),
-                  ),
-                ],
+                    const SizedBox(height: 24),
+                    ..._peopleSection('', limit: 3),
+                    ..._recentExpensesSection(),
+                  ],
+                );
+              },
+            ),
+    );
+  }
+
+  Widget _navItem(int index, IconData icon, String label) {
+    final selected = _tab == index;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _tab = index),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                color: selected ? AppPalette.blue : AppPalette.secondaryLabel,
               ),
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _query.isEmpty ? 'Your circles' : 'Search results',
-                      style: GoogleFonts.inter(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                  ),
-                  if (_query.isEmpty)
-                    TextButton.icon(
-                      onPressed: _createGroup,
-                      icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('New circle'),
-                    )
-                  else
-                    Text(
-                      '${visible.length} found',
-                      style: const TextStyle(
-                        color: AppPalette.secondaryLabel,
-                        fontSize: 12,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (groups.isEmpty)
-                _EmptyGroupsState(searching: false, onCreate: _createGroup)
-              else if (visible.isEmpty)
-                const _EmptyGroupsState(searching: true)
-              else
-                ...visible.map(
-                  (group) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _GroupCard(
-                      group: group,
-                      repository: _repository,
-                      onTap: () => _openGroup(group),
-                      onRename: () => _renameGroup(group),
-                      onDelete: () => _deleteGroup(group),
-                    ),
-                  ),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: selected ? AppPalette.blue : AppPalette.secondaryLabel,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),
-              const SizedBox(height: 12),
-              ..._peopleSection(query),
-              ..._recentExpensesSection(),
+              ),
             ],
-          );
-        },
+          ),
+        ),
       ),
     );
   }
 
-  List<Widget> _peopleSection(String query) {
+  Widget _circlesTab(
+    List<GroupRecord> groups,
+    List<GroupRecord> visible,
+    String query,
+  ) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 104),
+      children: [
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: false, label: Text('Circles')),
+            ButtonSegment(value: true, label: Text('All expenses')),
+          ],
+          selected: {_circlesShowExpenses},
+          onSelectionChanged: (value) =>
+              setState(() => _circlesShowExpenses = value.first),
+        ),
+        const SizedBox(height: 16),
+        _SearchField(
+          controller: _searchController,
+          query: _query,
+          onChanged: (value) => setState(() => _query = value.trim()),
+          onClear: () {
+            _searchController.clear();
+            setState(() => _query = '');
+          },
+        ),
+        const SizedBox(height: 20),
+        if (!_circlesShowExpenses) ...[
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Your circles',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _createGroup,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('New circle'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (groups.isEmpty)
+            _EmptyGroupsState(searching: false, onCreate: _createGroup)
+          else if (visible.isEmpty)
+            const _EmptyGroupsState(searching: true)
+          else
+            ...visible.map(
+              (group) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _GroupCard(
+                  group: group,
+                  repository: _repository,
+                  onTap: () => _openGroup(group),
+                  onRename: () => _renameGroup(group),
+                  onDelete: () => _deleteGroup(group),
+                ),
+              ),
+            ),
+        ] else
+          ..._allExpensesSection(query),
+      ],
+    );
+  }
+
+  List<Widget> _allExpensesSection(String query) {
+    final snapshot = _peopleSnapshot;
+    if (snapshot == null) return const [AppLoadingList(itemCount: 4)];
+    final expenses = snapshot.recentExpenses
+        .where(
+          (e) =>
+              e.title.toLowerCase().contains(query) ||
+              e.merchant.toLowerCase().contains(query),
+        )
+        .toList();
+    if (expenses.isEmpty) {
+      return const [AppSectionCard(child: Text('No expenses match.'))];
+    }
+    return [
+      for (final expense in expenses)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: AppSectionCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.receipt_long_outlined),
+              title: Text(expense.title),
+              subtitle: Text(
+                [
+                  '${expense.expenseDate.day}/${expense.expenseDate.month}/${expense.expenseDate.year}',
+                  if ((snapshot.circleNameByGroupId[expense.groupId] ?? '')
+                      .isNotEmpty)
+                    snapshot.circleNameByGroupId[expense.groupId]!,
+                ].join(' · '),
+              ),
+              trailing: Text(
+                'RM ${expense.totalWithCharges.toStringAsFixed(2)}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              onTap: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ExpenseDetailScreen(
+                      repository: _repository,
+                      expense: expense,
+                      circleName:
+                          snapshot.circleNameByGroupId[expense.groupId] ?? '',
+                    ),
+                  ),
+                );
+                await _loadPeople();
+              },
+            ),
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _peopleSection(String query, {int? limit}) {
     final snapshot = _peopleSnapshot;
     if (snapshot == null) return const [];
     final people = snapshot.people
         .where((person) => person.name.toLowerCase().contains(query))
         .toList();
-    final owing = people.where((person) => person.totalOwed > 0).toList();
+    var owing = people.where((person) => person.totalOwed > 0).toList();
+    if (limit != null) owing = owing.take(limit).toList();
     final settledCount = people.length - owing.length;
     return [
       Row(
@@ -519,10 +716,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
           if (settledCount > 0)
             Text(
               '$settledCount settled',
-              style: const TextStyle(
-                color: AppPalette.secondaryLabel,
-                fontSize: 12,
-              ),
+              style: TextStyle(color: AppPalette.secondaryLabel, fontSize: 12),
             ),
         ],
       ),
@@ -577,7 +771,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
               ),
             ),
           ),
-      if (settledCount > 0)
+      if (settledCount > 0 && limit == null)
         ExpansionTile(
           title: Text('Settled ($settledCount)'),
           children: [
@@ -596,14 +790,17 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     ];
   }
 
-  List<Widget> _recentExpensesSection() {
+  List<Widget> _recentExpensesSection({
+    int limit = 5,
+    String title = 'Recent expenses',
+  }) {
     final snapshot = _peopleSnapshot;
     if (snapshot == null || snapshot.recentExpenses.isEmpty) return const [];
-    final recent = snapshot.recentExpenses.take(5).toList();
+    final recent = snapshot.recentExpenses.take(limit).toList();
     return [
       const SizedBox(height: 24),
       Text(
-        'Recent expenses',
+        title,
         style: GoogleFonts.inter(
           fontSize: 18,
           fontWeight: FontWeight.w600,
@@ -744,7 +941,7 @@ class _SummaryCard extends StatelessWidget {
             title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppPalette.secondaryLabel,
               fontSize: 12,
               fontWeight: FontWeight.w500,
@@ -798,22 +995,10 @@ class _GroupCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
             child: Row(
               children: [
-                Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    color: AppPalette.blue,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    group.name.isEmpty ? '?' : group.name[0].toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                CirclePhotoAvatar(
+                  repository: repository,
+                  group: group,
+                  size: 56,
                 ),
                 const SizedBox(width: 16),
                 Expanded(
@@ -837,7 +1022,7 @@ class _GroupCard extends StatelessWidget {
                           final count = snapshot.data?.length;
                           return Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.people_outline,
                                 size: 14,
                                 color: AppPalette.secondaryLabel,
@@ -850,7 +1035,7 @@ class _GroupCard extends StatelessWidget {
                                       : '$count ${count == 1 ? 'friend' : 'friends'}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: AppPalette.secondaryLabel,
                                     fontSize: 13,
                                   ),
@@ -873,7 +1058,7 @@ class _GroupCard extends StatelessWidget {
                                 ),
                                 icon: Icons.schedule_rounded,
                               )
-                            : const AppStatusPill(
+                            : AppStatusPill(
                                 label: 'Settled',
                                 foreground: AppPalette.green,
                                 background: AppPalette.greenContainer,

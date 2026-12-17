@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'backend_models.dart';
 
-abstract interface class JpayRepository {
+abstract class JpayRepository {
   Stream<List<GroupRecord>> watchGroups();
 
   Stream<List<GroupFriendRecord>> watchFriends(String groupId);
@@ -65,6 +65,11 @@ abstract interface class JpayRepository {
   Future<String> uploadProfilePicture(Uint8List bytes);
 
   Future<String?> createProfilePictureUrl(String? path);
+
+  Future<void> setCirclePhoto(String groupId, String? photoPath) =>
+      throw UnimplementedError();
+
+  Future<String?> createCirclePhotoUrl(String groupId) async => null;
 }
 
 abstract interface class GroupScopedExpenseShares {

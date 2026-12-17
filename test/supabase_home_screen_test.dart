@@ -54,6 +54,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Circles'));
+    await tester.pumpAndSettle();
     expect(find.text('Testing'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Group actions'));
@@ -98,7 +100,7 @@ void main() {
 
     expect(find.text('Jpay'), findsOneWidget);
     expect(find.text('Outstanding to you'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.tap(find.text('Circles'));
     await tester.pumpAndSettle();
     expect(find.text('Testing'), findsWidgets);
     expect(tester.takeException(), isNull);

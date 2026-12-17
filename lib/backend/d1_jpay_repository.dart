@@ -224,6 +224,17 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
   }
 
   @override
+  Future<void> setCirclePhoto(String groupId, String? photoPath) async {
+    await _write('PATCH', 'groups/$groupId', body: {'photoPath': photoPath});
+    _refreshQueries();
+  }
+
+  @override
+  Future<String?> createCirclePhotoUrl(String groupId) async =>
+      _object(await _request('GET', 'groups/$groupId/picture'))['url']
+          as String?;
+
+  @override
   Future<void> deleteGroup(String groupId) async {
     await _write('DELETE', 'groups/$groupId');
   }

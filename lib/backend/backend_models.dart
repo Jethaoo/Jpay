@@ -3,12 +3,14 @@ class GroupRecord {
   final String name;
   final double totalOwed;
   final DateTime createdAt;
+  final String? photoPath;
 
   const GroupRecord({
     required this.id,
     required this.name,
     required this.totalOwed,
     required this.createdAt,
+    this.photoPath,
   });
 
   factory GroupRecord.fromJson(Map<String, dynamic> json) {
@@ -17,6 +19,7 @@ class GroupRecord {
       name: json['name'] as String,
       totalOwed: (json['total_owed'] as num?)?.toDouble() ?? 0,
       createdAt: DateTime.parse(json['created_at'] as String),
+      photoPath: json['photo_path'] as String?,
     );
   }
 }

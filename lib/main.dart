@@ -96,7 +96,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
@@ -335,7 +335,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         textInputAction: TextInputAction.search,
                         decoration: InputDecoration(
                           hintText: "Search for groups",
-                          prefixIcon: const Icon(
+                          prefixIcon: Icon(
                             Icons.search,
                             color: AppPalette.secondaryLabel,
                           ),
@@ -433,7 +433,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: [
                           Container(
                             padding: const EdgeInsets.all(24),
-                            decoration: const BoxDecoration(
+                            decoration: BoxDecoration(
                               color: AppPalette.surfaceElevated,
                               shape: BoxShape.circle,
                             ),
@@ -450,7 +450,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             _searchQuery.isEmpty
                                 ? "No groups yet"
                                 : "No matching groups",
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.bold,
                               color: AppPalette.label,
@@ -462,7 +462,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ? "Create your first group to start\ntracking expenses with friends"
                                 : "Try a different name or clear your search.",
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 14,
                               color: AppPalette.secondaryLabel,
                             ),
@@ -982,7 +982,7 @@ class ManageGroupsScreen extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.inbox_outlined,
                     size: 64,
                     color: AppPalette.tertiaryLabel,

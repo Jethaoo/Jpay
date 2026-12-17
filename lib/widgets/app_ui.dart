@@ -23,7 +23,7 @@ class AppSectionCard extends StatelessWidget {
       color: color ?? AppPalette.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.large),
-        side: const BorderSide(color: AppPalette.separator),
+        side: BorderSide(color: AppPalette.separator),
       ),
       clipBehavior: Clip.antiAlias,
       child: onTap == null ? content : InkWell(onTap: onTap, child: content),
@@ -165,7 +165,7 @@ class AppEmptyState extends StatelessWidget {
           children: [
             Container(
               padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppPalette.surfaceElevated,
                 shape: BoxShape.circle,
               ),
@@ -183,7 +183,7 @@ class AppEmptyState extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: AppPalette.secondaryLabel),
+              style: TextStyle(color: AppPalette.secondaryLabel),
             ),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: AppSpacing.lg),

@@ -79,7 +79,7 @@ class ExpenseLocationAction extends StatelessWidget {
                       const SizedBox(height: AppSpacing.xxs),
                       Text(
                         _address,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppPalette.secondaryLabel,
                           height: 1.35,
                         ),
@@ -88,7 +88,7 @@ class ExpenseLocationAction extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 2),
                   child: Tooltip(
                     message: 'Open in maps',

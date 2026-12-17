@@ -597,7 +597,7 @@ class _SupabaseGroupDetailsScreenState
       children: [
         Container(
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
+            gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [Color(0xFF202A33), AppPalette.surface],
@@ -652,7 +652,7 @@ class _SupabaseGroupDetailsScreenState
               ),
             ),
             children: balanceList.isEmpty
-                ? const [
+                ? [
                     Padding(
                       padding: EdgeInsets.fromLTRB(16, 0, 16, 18),
                       child: Text(
@@ -791,7 +791,7 @@ class _SupabaseGroupDetailsScreenState
         const SizedBox(height: 12),
         if (visibleExpenses.isEmpty)
           _hasDiscoveryFilter
-              ? const Padding(
+              ? Padding(
                   padding: EdgeInsets.symmetric(vertical: 48),
                   child: Center(
                     child: Text(
@@ -1052,7 +1052,7 @@ class _ExpenseHistoryCard extends StatelessWidget {
         ),
         children: [
           if (allPaid)
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Align(
                 alignment: Alignment.centerLeft,
@@ -1123,7 +1123,7 @@ class _ExpenseHistoryCard extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'Includes ${chargeParts.join(' • ')}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppPalette.secondaryLabel,
                     fontSize: 12,
                   ),
@@ -1381,7 +1381,7 @@ class _ManageFriendsDialogState extends State<_ManageFriendsDialog> {
                 ),
                 const SizedBox(height: 20),
                 if (_friends.isNotEmpty)
-                  const Text(
+                  Text(
                     'GROUP FRIENDS',
                     style: TextStyle(
                       color: AppPalette.secondaryLabel,
@@ -1393,7 +1393,7 @@ class _ManageFriendsDialogState extends State<_ManageFriendsDialog> {
                 if (_friends.isNotEmpty) const SizedBox(height: 8),
                 Expanded(
                   child: _friends.isEmpty
-                      ? const Center(
+                      ? Center(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -1549,7 +1549,7 @@ class _ProofThumbnailCard extends StatelessWidget {
           color: AppPalette.surfaceElevated,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.medium),
-            side: const BorderSide(color: AppPalette.separator),
+            side: BorderSide(color: AppPalette.separator),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -1582,7 +1582,7 @@ class _ProofThumbnailCard extends StatelessWidget {
                           right: AppSpacing.xs,
                           child: Semantics(
                             label: 'Receipt scan reviewed',
-                            child: const DecoratedBox(
+                            child: DecoratedBox(
                               decoration: BoxDecoration(
                                 color: AppPalette.greenContainer,
                                 shape: BoxShape.circle,
@@ -1624,7 +1624,7 @@ class _ProofThumbnailCard extends StatelessWidget {
                               const SizedBox(height: 2),
                               Text(
                                 _formatProofSize(proof.sizeBytes),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: AppPalette.secondaryLabel,
                                   fontSize: 11,
                                 ),
@@ -1829,7 +1829,7 @@ class _ProofViewerState extends State<_ProofViewer> {
               widget.expenseTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppPalette.secondaryLabel,
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
@@ -1861,7 +1861,7 @@ class _ProofViewerState extends State<_ProofViewer> {
                 AppSpacing.md,
                 AppSpacing.md,
               ),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppPalette.surface,
                 border: Border(top: BorderSide(color: AppPalette.separator)),
               ),
@@ -1887,7 +1887,7 @@ class _ProofViewerState extends State<_ProofViewer> {
                             Text(
                               '${_formatProofSize(item.sizeBytes)} · '
                               'Pinch or double-tap to zoom',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppPalette.secondaryLabel,
                                 fontSize: 12,
                               ),
@@ -1897,7 +1897,7 @@ class _ProofViewerState extends State<_ProofViewer> {
                       ),
                       if (item.scanReviewed) ...[
                         const SizedBox(width: AppSpacing.sm),
-                        const AppStatusPill(
+                        AppStatusPill(
                           label: 'Scanned',
                           foreground: AppPalette.green,
                           background: AppPalette.greenContainer,
@@ -2035,7 +2035,7 @@ class _ProofViewerImage extends StatelessWidget {
       StackTrace? stackTrace,
     ) {
       if (thumbnail) return const _ProofPlaceholder(hasError: true);
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Column(
@@ -2081,7 +2081,7 @@ class _ProofViewerImage extends StatelessWidget {
                     : progress.cumulativeBytesLoaded / expected,
               ),
               const SizedBox(height: AppSpacing.sm),
-              const Text(
+              Text(
                 'Loading proof…',
                 style: TextStyle(color: AppPalette.secondaryLabel),
               ),
@@ -2209,7 +2209,7 @@ class _CategoryPickerField extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: AppSpacing.xs),
-                      const Icon(
+                      Icon(
                         Icons.keyboard_arrow_down_rounded,
                         color: AppPalette.secondaryLabel,
                       ),
@@ -2344,7 +2344,7 @@ class _ExpenseCategoryPickerSheetState
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 slivers: [
                   if (frequentCategories.isNotEmpty) ...[
-                    const SliverToBoxAdapter(
+                    SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
                           AppSpacing.lg,
@@ -2407,7 +2407,7 @@ class _ExpenseCategoryPickerSheetState
                             ? 'ALL CATEGORIES'
                             : '${visibleCategories.length} '
                                   '${visibleCategories.length == 1 ? 'RESULT' : 'RESULTS'}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppPalette.secondaryLabel,
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -2417,7 +2417,7 @@ class _ExpenseCategoryPickerSheetState
                     ),
                   ),
                   if (visibleCategories.isEmpty)
-                    const SliverFillRemaining(
+                    SliverFillRemaining(
                       hasScrollBody: false,
                       child: Center(
                         child: Padding(
@@ -2499,7 +2499,7 @@ class _ExpenseCategoryPickerSheetState
                 AppSpacing.md,
                 AppSpacing.md,
               ),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: AppPalette.separator)),
               ),
               child: OutlinedButton.icon(
@@ -2791,9 +2791,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
                         widget.friends.isEmpty
                             ? 'No friends are available.'
                             : 'Choose everyone involved in this expense.',
-                        style: const TextStyle(
-                          color: AppPalette.secondaryLabel,
-                        ),
+                        style: TextStyle(color: AppPalette.secondaryLabel),
                       ),
                     ),
                     if (widget.friends.isNotEmpty) ...[
@@ -3662,7 +3660,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
                 color: AppPalette.surfaceElevated,
                 borderRadius: BorderRadius.circular(AppRadius.medium),
               ),
-              child: const Column(
+              child: Column(
                 children: [
                   Icon(Icons.group_outlined, color: AppPalette.secondaryLabel),
                   SizedBox(height: AppSpacing.xs),
@@ -3677,7 +3675,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
                 Expanded(
                   child: Text(
                     '${_selectedFriendIds.length} selected',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppPalette.secondaryLabel,
                       fontSize: 13,
                     ),
@@ -4008,7 +4006,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
 
   Widget _buildSaveBar(double total) {
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppPalette.surface,
         border: Border(top: BorderSide(color: AppPalette.separator)),
       ),
@@ -4026,7 +4024,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'TOTAL OWED',
                   style: TextStyle(
                     color: AppPalette.secondaryLabel,
@@ -4476,7 +4474,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
                     const SizedBox(height: 14),
                     Row(
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -4509,7 +4507,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
                           Expanded(
                             child: Text(
                               '${_selectedFriendIds.length} selected',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppPalette.secondaryLabel,
                               ),
                             ),
@@ -4913,7 +4911,7 @@ class _SplitExpenseTotalDialogState extends State<_SplitExpenseTotalDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Enter the subtotal before tax and service charges.',
             style: TextStyle(color: AppPalette.secondaryLabel),
           ),

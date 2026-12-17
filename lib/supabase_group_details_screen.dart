@@ -559,7 +559,14 @@ class _SupabaseGroupDetailsScreenState
     List<ExpenseRecord> expenses,
     List<ExpenseShareRecord> shares,
   ) {
-    final visibleExpenses = _searchResults ?? expenses;
+    // Newest saved first: an old receipt scanned today belongs at the
+    // top, not buried by its receipt date.
+    final visibleExpenses = [...(_searchResults ?? expenses)]
+      ..sort(
+        (a, b) => (b.createdAt ?? b.expenseDate).compareTo(
+          a.createdAt ?? a.expenseDate,
+        ),
+      );
     final hasLocatedExpenses = visibleExpenses.any(
       (expense) => expense.location != null,
     );

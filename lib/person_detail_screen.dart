@@ -163,7 +163,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Owes you',
                   style: TextStyle(color: AppPalette.secondaryLabel),
                 ),

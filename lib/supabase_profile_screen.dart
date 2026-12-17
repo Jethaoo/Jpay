@@ -182,7 +182,7 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
   Widget build(BuildContext context) {
     final email = _authService?.currentEmail ?? '';
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile')),
+      appBar: AppBar(title: const Text('Settings')),
       body: _loading
           ? const AppLoadingList(itemCount: 3)
           : ListView(
@@ -219,7 +219,7 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
                               }
                             },
                             child: _selectedImage == null && _photoUrl == null
-                                ? const Icon(
+                                ? Icon(
                                     Icons.person_rounded,
                                     size: 48,
                                     color: AppPalette.secondaryLabel,
@@ -260,9 +260,7 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
                       const SizedBox(height: AppSpacing.xxs),
                       Text(
                         email,
-                        style: const TextStyle(
-                          color: AppPalette.secondaryLabel,
-                        ),
+                        style: TextStyle(color: AppPalette.secondaryLabel),
                       ),
                       if (_photoError != null) ...[
                         const SizedBox(height: AppSpacing.sm),
@@ -327,6 +325,45 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2.4),
                         )
                       : const Text('Save Changes'),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                AppSectionCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Appearance',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      ValueListenableBuilder<ThemeMode>(
+                        valueListenable: ThemeController.mode,
+                        builder: (context, mode, _) =>
+                            SegmentedButton<ThemeMode>(
+                              segments: const [
+                                ButtonSegment(
+                                  value: ThemeMode.system,
+                                  label: Text('System'),
+                                ),
+                                ButtonSegment(
+                                  value: ThemeMode.light,
+                                  label: Text('Light'),
+                                ),
+                                ButtonSegment(
+                                  value: ThemeMode.dark,
+                                  label: Text('Dark'),
+                                ),
+                              ],
+                              selected: {mode},
+                              onSelectionChanged: (value) =>
+                                  ThemeController.set(value.first),
+                            ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 TextButton.icon(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'app_theme.dart';
 import 'backend/backend_models.dart';
@@ -29,9 +30,55 @@ class CircleDetailScreen extends StatefulWidget {
 
 class _CircleDetailScreenState extends State<CircleDetailScreen> {
   late String _name = widget.circle.name;
+  late String? _photoPath = widget.circle.photoPath;
   bool _busy = false;
 
   String get _groupId => widget.circle.id;
+
+  Future<void> _changePhoto() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose circle photo'),
+              onTap: () => Navigator.pop(context, 'choose'),
+            ),
+            if (_photoPath != null)
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Remove photo'),
+                onTap: () => Navigator.pop(context, 'remove'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    try {
+      if (action == 'remove') {
+        await widget.repository.setCirclePhoto(_groupId, null);
+        if (mounted) setState(() => _photoPath = null);
+        return;
+      }
+      final image = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 82,
+        maxWidth: 1200,
+        maxHeight: 1200,
+      );
+      if (image == null || !mounted) return;
+      final bytes = await image.readAsBytes();
+      final path = await widget.repository.uploadProfilePicture(bytes);
+      await widget.repository.setCirclePhoto(_groupId, path);
+      if (mounted) setState(() => _photoPath = path);
+    } catch (error) {
+      if (mounted) _showError(error, 'update the circle photo');
+    }
+  }
 
   Future<void> _addMember() async {
     final controller = TextEditingController();
@@ -249,11 +296,64 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
+        Row(
+          children: [
+            InkWell(
+              onTap: _changePhoto,
+              borderRadius: BorderRadius.circular(12),
+              child: Stack(
+                alignment: Alignment.bottomRight,
+                children: [
+                  CirclePhotoAvatar(
+                    repository: widget.repository,
+                    group: GroupRecord(
+                      id: widget.circle.id,
+                      name: _name,
+                      totalOwed: widget.circle.totalOwed,
+                      createdAt: widget.circle.createdAt,
+                      photoPath: _photoPath,
+                    ),
+                    size: 72,
+                  ),
+                  const CircleAvatar(
+                    radius: 13,
+                    backgroundColor: AppPalette.blue,
+                    child: Icon(
+                      Icons.photo_camera_outlined,
+                      size: 14,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _name,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    '${friends.length} member${friends.length == 1 ? '' : 's'} · tap photo to change',
+                    style: TextStyle(color: AppPalette.secondaryLabel),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
         AppSectionCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Outstanding in this circle',
                 style: TextStyle(color: AppPalette.secondaryLabel),
               ),
@@ -270,7 +370,7 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
                 outstanding <= 0
                     ? 'All settled 🎉'
                     : '$owingCount member${owingCount == 1 ? '' : 's'} owing',
-                style: const TextStyle(color: AppPalette.secondaryLabel),
+                style: TextStyle(color: AppPalette.secondaryLabel),
               ),
             ],
           ),
@@ -293,7 +393,7 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
         ),
         const SizedBox(height: 8),
         if (friends.isEmpty)
-          const AppSectionCard(
+          AppSectionCard(
             child: Text(
               'No members yet. Add the people in this gang.',
               style: TextStyle(color: AppPalette.secondaryLabel),
@@ -340,7 +440,7 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
         ),
         const SizedBox(height: 12),
         if (expenses.isEmpty)
-          const AppSectionCard(
+          AppSectionCard(
             child: Text(
               'No expenses yet. Scan a receipt from Home.',
               style: TextStyle(color: AppPalette.secondaryLabel),
@@ -376,9 +476,7 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
                           Text(
                             '${_dateLabel(expense.expenseDate)} · '
                             '${expense.categoryName}',
-                            style: const TextStyle(
-                              color: AppPalette.secondaryLabel,
-                            ),
+                            style: TextStyle(color: AppPalette.secondaryLabel),
                           ),
                         ],
                       ),
@@ -399,5 +497,58 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
   String _dateLabel(DateTime date) {
     final local = date.toLocal();
     return '${local.day}/${local.month}/${local.year}';
+  }
+}
+
+/// Circle photo with initials fallback; loads a signed URL when set.
+class CirclePhotoAvatar extends StatelessWidget {
+  final JpayRepository repository;
+  final GroupRecord group;
+  final double size;
+
+  const CirclePhotoAvatar({
+    super.key,
+    required this.repository,
+    required this.group,
+    this.size = 56,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppPalette.blue,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        group.name.isEmpty ? '?' : group.name[0].toUpperCase(),
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * 0.43,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    if (group.photoPath == null) return fallback;
+    return FutureBuilder<String?>(
+      future: repository.createCirclePhotoUrl(group.id),
+      builder: (context, snapshot) {
+        final url = snapshot.data;
+        if (url == null) return fallback;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.network(
+            url,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => fallback,
+          ),
+        );
+      },
+    );
   }
 }

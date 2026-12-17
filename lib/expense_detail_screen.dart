@@ -383,9 +383,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                               _expense.merchant != _expense.title)
                             _expense.merchant,
                         ].join(' · '),
-                        style: const TextStyle(
-                          color: AppPalette.secondaryLabel,
-                        ),
+                        style: TextStyle(color: AppPalette.secondaryLabel),
                       ),
                       const SizedBox(height: 12),
                       Text(

@@ -262,7 +262,7 @@ class ExpenseHistoryMap extends StatelessWidget {
         .where((expense) => expense.location != null)
         .toList();
     if (located.isEmpty) {
-      return const SizedBox(
+      return SizedBox(
         height: 360,
         child: Center(
           child: Text(

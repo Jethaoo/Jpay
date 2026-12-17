@@ -20,6 +20,7 @@ Future<void> runJpay() async {
       Uri.parse(BackendConfig.d1ApiUrl),
     );
     await authService.restoreSession();
+    await ThemeController.load();
     runApp(SupabaseJpayApp(authService: authService));
   } catch (error) {
     runApp(_BackendStartupErrorApp(message: error.toString()));
@@ -60,15 +61,30 @@ class SupabaseJpayApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Jpay',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark,
-      darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.dark,
-      builder: (context, child) =>
-          ConnectivityBannerHost(child: child ?? const SizedBox.shrink()),
-      home: SupabaseAuthGate(authService: authService, repository: repository),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: ThemeController.mode,
+      builder: (context, mode, _) {
+        final platformDark =
+            MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+        AppPalette.darkMode = switch (mode) {
+          ThemeMode.dark => true,
+          ThemeMode.light => false,
+          ThemeMode.system => platformDark,
+        };
+        return MaterialApp(
+          title: 'Jpay',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: mode,
+          builder: (context, child) =>
+              ConnectivityBannerHost(child: child ?? const SizedBox.shrink()),
+          home: SupabaseAuthGate(
+            authService: authService,
+            repository: repository,
+          ),
+        );
+      },
     );
   }
 }
@@ -205,7 +221,7 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
@@ -245,7 +261,7 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
                             ),
                       ),
                       const SizedBox(height: AppSpacing.xs),
-                      const Text(
+                      Text(
                         'Welcome back · Sign in to keep expenses settled.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppPalette.secondaryLabel),
@@ -362,7 +378,7 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.md),
-                      const Text(
+                      Text(
                         'Your Jpay account signs in securely through Cloudflare.',
                         textAlign: TextAlign.center,
                         style: TextStyle(

@@ -970,7 +970,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
                     alignment: Alignment.centerLeft,
                     child: Text(
                       'Extras: ${_extrasLabel(extraction)} — spread proportionally',
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppPalette.secondaryLabel,
                         fontSize: 12,
                       ),
@@ -1364,7 +1364,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
     return SafeArea(
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppPalette.surface,
           border: Border(top: BorderSide(color: AppPalette.separator)),
         ),
@@ -1475,7 +1475,7 @@ class _ReceiptPreview extends StatelessWidget {
               child: _image(provider, width: 72, height: 96),
             ),
             const SizedBox(width: 16),
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

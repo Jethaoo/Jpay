@@ -1,26 +1,41 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 abstract final class AppPalette {
-  static const background = Color(0xFF000000);
-  static const surface = Color(0xFF1C1C1E);
-  static const surfaceElevated = Color(0xFF2C2C2E);
-  static const surfaceMuted = Color(0xFF3A3A3C);
-  static const separator = Color(0xFF38383A);
+  /// Set by the app shell from the active brightness before build.
+  static bool darkMode = true;
+
+  static Color get background =>
+      darkMode ? const Color(0xFF000000) : const Color(0xFFF2F2F7);
+  static Color get surface =>
+      darkMode ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF);
+  static Color get surfaceElevated =>
+      darkMode ? const Color(0xFF2C2C2E) : const Color(0xFFE5E5EA);
+  static Color get surfaceMuted =>
+      darkMode ? const Color(0xFF3A3A3C) : const Color(0xFFD1D1D6);
+  static Color get separator =>
+      darkMode ? const Color(0xFF38383A) : const Color(0xFFC6C6C8);
 
   static const blue = Color(0xFF0A84FF);
-  static const blueContainer = Color(0xFF0A3D6D);
+  static Color get blueContainer =>
+      darkMode ? const Color(0xFF0A3D6D) : const Color(0xFFD6EBFF);
   static const cyan = Color(0xFF64D2FF);
   static const green = Color(0xFF30D158);
-  static const greenContainer = Color(0xFF123D24);
+  static Color get greenContainer =>
+      darkMode ? const Color(0xFF123D24) : const Color(0xFFD8F5DF);
   static const orange = Color(0xFFFF9F0A);
   static const red = Color(0xFFFF453A);
-  static const redContainer = Color(0xFF4A1715);
+  static Color get redContainer =>
+      darkMode ? const Color(0xFF4A1715) : const Color(0xFFFFE3E0);
 
-  static const label = Color(0xFFFFFFFF);
-  static const secondaryLabel = Color(0xFFAEAEB2);
-  static const tertiaryLabel = Color(0xFF8E8E93);
+  static Color get label =>
+      darkMode ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
+  static Color get secondaryLabel =>
+      darkMode ? const Color(0xFFAEAEB2) : const Color(0xFF636366);
+  static Color get tertiaryLabel =>
+      darkMode ? const Color(0xFF8E8E93) : const Color(0xFF8E8E93);
 }
 
 abstract final class AppSpacing {
@@ -47,7 +62,7 @@ abstract final class AppMotion {
 }
 
 abstract final class AppTheme {
-  static final ColorScheme _scheme = const ColorScheme.dark(
+  static ColorScheme get _scheme => ColorScheme.dark(
     primary: AppPalette.blue,
     onPrimary: AppPalette.label,
     primaryContainer: AppPalette.blueContainer,
@@ -76,11 +91,15 @@ abstract final class AppTheme {
     inversePrimary: Color(0xFF0066CC),
   );
 
-  static final ThemeData dark = _buildDarkTheme();
+  static ThemeData get dark => _buildTheme(Brightness.dark);
+  static ThemeData get light => _buildTheme(Brightness.light);
 
-  static ThemeData _buildDarkTheme() {
+  static ThemeData _buildTheme(Brightness brightness) {
     final baseTextTheme = GoogleFonts.interTextTheme(
-      ThemeData.dark(useMaterial3: true).textTheme,
+      (brightness == Brightness.dark
+              ? ThemeData.dark(useMaterial3: true)
+              : ThemeData.light(useMaterial3: true))
+          .textTheme,
     ).apply(bodyColor: AppPalette.label, displayColor: AppPalette.label);
 
     final outlineBorder = OutlineInputBorder(
@@ -89,7 +108,7 @@ abstract final class AppTheme {
     );
 
     return ThemeData(
-      brightness: Brightness.dark,
+      brightness: brightness,
       useMaterial3: true,
       colorScheme: _scheme,
       scaffoldBackgroundColor: AppPalette.background,
@@ -129,7 +148,7 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: AppPalette.separator),
+          side: BorderSide(color: AppPalette.separator),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -139,7 +158,7 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(AppRadius.hero),
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: AppPalette.surface,
         modalBackgroundColor: AppPalette.surface,
         surfaceTintColor: Colors.transparent,
@@ -149,8 +168,8 @@ abstract final class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: AppPalette.surfaceElevated,
-        labelStyle: const TextStyle(color: AppPalette.secondaryLabel),
-        hintStyle: const TextStyle(color: AppPalette.tertiaryLabel),
+        labelStyle: TextStyle(color: AppPalette.secondaryLabel),
+        hintStyle: TextStyle(color: AppPalette.tertiaryLabel),
         prefixIconColor: AppPalette.secondaryLabel,
         suffixIconColor: AppPalette.secondaryLabel,
         contentPadding: const EdgeInsets.symmetric(
@@ -160,13 +179,13 @@ abstract final class AppTheme {
         border: outlineBorder,
         enabledBorder: outlineBorder,
         focusedBorder: outlineBorder.copyWith(
-          borderSide: const BorderSide(color: AppPalette.blue, width: 1.4),
+          borderSide: BorderSide(color: AppPalette.blue, width: 1.4),
         ),
         errorBorder: outlineBorder.copyWith(
-          borderSide: const BorderSide(color: AppPalette.red),
+          borderSide: BorderSide(color: AppPalette.red),
         ),
         focusedErrorBorder: outlineBorder.copyWith(
-          borderSide: const BorderSide(color: AppPalette.red, width: 1.4),
+          borderSide: BorderSide(color: AppPalette.red, width: 1.4),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -203,7 +222,7 @@ abstract final class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: AppPalette.label,
           minimumSize: const Size(48, 48),
-          side: const BorderSide(color: AppPalette.separator),
+          side: BorderSide(color: AppPalette.separator),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.medium),
           ),
@@ -215,7 +234,7 @@ abstract final class AppTheme {
           foregroundColor: AppPalette.secondaryLabel,
         ),
       ),
-      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: AppPalette.blue,
         foregroundColor: AppPalette.label,
         elevation: 0,
@@ -224,7 +243,7 @@ abstract final class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: AppPalette.surfaceElevated,
-        contentTextStyle: const TextStyle(color: AppPalette.label),
+        contentTextStyle: TextStyle(color: AppPalette.label),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.medium),
@@ -235,13 +254,13 @@ abstract final class AppTheme {
         backgroundColor: AppPalette.surfaceElevated,
         selectedColor: AppPalette.blueContainer,
         disabledColor: AppPalette.surface,
-        side: const BorderSide(color: AppPalette.separator),
+        side: BorderSide(color: AppPalette.separator),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.small),
         ),
-        labelStyle: const TextStyle(color: AppPalette.label),
-        secondaryLabelStyle: const TextStyle(color: AppPalette.label),
-        iconTheme: const IconThemeData(color: AppPalette.secondaryLabel),
+        labelStyle: TextStyle(color: AppPalette.label),
+        secondaryLabelStyle: TextStyle(color: AppPalette.label),
+        iconTheme: IconThemeData(color: AppPalette.secondaryLabel),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: AppPalette.surfaceElevated,
@@ -250,7 +269,7 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(AppRadius.medium),
         ),
       ),
-      listTileTheme: const ListTileThemeData(
+      listTileTheme: ListTileThemeData(
         iconColor: AppPalette.secondaryLabel,
         textColor: AppPalette.label,
         minVerticalPadding: AppSpacing.sm,
@@ -259,11 +278,36 @@ abstract final class AppTheme {
       progressIndicatorTheme: const ProgressIndicatorThemeData(
         color: AppPalette.blue,
       ),
-      dividerTheme: const DividerThemeData(
+      dividerTheme: DividerThemeData(
         color: AppPalette.separator,
         thickness: 0.6,
         space: 1,
       ),
     );
+  }
+}
+
+/// Appearance preference: system / light / dark, persisted on device.
+abstract final class ThemeController {
+  static final ValueNotifier<ThemeMode> mode = ValueNotifier(ThemeMode.system);
+  static const _storage = FlutterSecureStorage();
+  static const _key = 'jpay_theme_mode';
+
+  static Future<void> load() async {
+    try {
+      final value = await _storage.read(key: _key);
+      mode.value = switch (value) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+    } catch (_) {}
+  }
+
+  static Future<void> set(ThemeMode value) async {
+    mode.value = value;
+    try {
+      await _storage.write(key: _key, value: value.name);
+    } catch (_) {}
   }
 }

@@ -6,6 +6,7 @@ import 'backend/backend_config.dart';
 import 'backend/backend_models.dart';
 import 'backend/d1_jpay_repository.dart';
 import 'backend/jpay_repository.dart';
+import 'circle_detail_screen.dart';
 import 'expense_detail_screen.dart';
 import 'manual_entry_screen.dart';
 import 'network_status.dart';
@@ -14,7 +15,6 @@ import 'person_detail_screen.dart';
 import 'receipt_inbox.dart';
 import 'scan_split_screen.dart';
 import 'services/jpay_auth_service.dart';
-import 'supabase_group_details_screen.dart';
 import 'supabase_profile_screen.dart';
 import 'widgets/app_ui.dart';
 import 'widgets/group_name_dialog.dart';
@@ -229,11 +229,8 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => SupabaseGroupDetailsScreen(
-          groupId: group.id,
-          initialName: group.name,
-          repository: _repository,
-        ),
+        builder: (_) =>
+            CircleDetailScreen(repository: _repository, circle: group),
       ),
     );
     await _loadPeople();
@@ -442,8 +439,6 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                 ],
               ),
               const SizedBox(height: 24),
-              ..._peopleSection(query),
-              const SizedBox(height: 24),
               Row(
                 children: [
                   Expanded(
@@ -490,6 +485,8 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                     ),
                   ),
                 ),
+              const SizedBox(height: 12),
+              ..._peopleSection(query),
               ..._recentExpensesSection(),
             ],
           );

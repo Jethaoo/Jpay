@@ -216,6 +216,16 @@ class ReceiptInbox {
     ).writeAsString(jsonEncode(draft.toJson()));
   }
 
+  /// Removes every draft and its photo, e.g. on sign-out so the next
+  /// account on this phone does not see them.
+  Future<void> clear() async {
+    final directory = await _directory();
+    if (!await directory.exists()) return;
+    await for (final entity in directory.list()) {
+      if (entity is File) await entity.delete();
+    }
+  }
+
   Future<void> delete(ReceiptDraft draft) async {
     final directory = await _directory();
     final json = File('${directory.path}/${draft.id}.json');

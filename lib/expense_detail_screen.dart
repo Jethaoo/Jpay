@@ -39,6 +39,12 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   bool _loading = true;
   bool _busy = false;
 
+  /// Shares and attachments failed to load. Editing would save them as
+  /// empty, so the edit actions stay off until a reload works.
+  bool _loadFailed = false;
+
+  bool get _canEdit => !_busy && !_loading && !_loadFailed;
+
   @override
   void initState() {
     super.initState();
@@ -66,10 +72,14 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
         _attachments = attachments;
         _proofUrl = proofUrl;
         _loading = false;
+        _loadFailed = false;
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _loading = false);
+      setState(() {
+        _loading = false;
+        _loadFailed = true;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -366,12 +376,12 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
             IconButton(
               tooltip: 'Edit split',
               icon: const Icon(Icons.call_split_outlined),
-              onPressed: _busy ? null : _editSplit,
+              onPressed: _canEdit ? _editSplit : null,
             ),
           IconButton(
             tooltip: 'Edit details',
             icon: const Icon(Icons.edit_outlined),
-            onPressed: _busy ? null : _editDetails,
+            onPressed: _canEdit ? _editDetails : null,
           ),
           IconButton(
             tooltip: 'Delete expense',

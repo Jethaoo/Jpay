@@ -7,6 +7,7 @@ import 'app_theme.dart';
 import 'backend/backend_models.dart';
 import 'backend/jpay_repository.dart';
 import 'network_status.dart';
+import 'receipt_inbox.dart';
 import 'services/jpay_auth_service.dart';
 import 'widgets/app_ui.dart';
 
@@ -159,7 +160,8 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
         icon: const Icon(Icons.logout_rounded, color: AppPalette.red),
         title: const Text('Log out of Jpay?'),
         content: const Text(
-          'Your saved account data will remain available after you sign in again.',
+          'Your saved account data will remain available after you sign in '
+          'again. Receipts waiting in your inbox are removed from this phone.',
         ),
         actions: [
           TextButton(
@@ -176,6 +178,11 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
     );
     if (confirmed != true) return;
     await _authService?.signOut();
+    try {
+      await ReceiptInbox.shared.clear();
+    } catch (_) {
+      // Signing out still completes if a draft file cannot be removed.
+    }
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
   }

@@ -52,3 +52,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Build settings with secrets (RECEIPT_API_TOKEN); pass with --dart-define-from-file
+*.defines.json
+*.defines (*).json

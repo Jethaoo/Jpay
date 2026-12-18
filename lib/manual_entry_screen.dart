@@ -37,6 +37,49 @@ class _ManualEntryScreenState extends State<ManualEntryScreen> {
   final Set<String> _participantIds = {_meId};
   bool _loading = true;
   bool _saving = false;
+  bool _leaving = false;
+
+  bool get _hasInput =>
+      _titleController.text.trim().isNotEmpty ||
+      _amountController.text.trim().isNotEmpty ||
+      _customControllers.values.any((c) => c.text.trim().isNotEmpty);
+
+  /// Back is intercepted once the form is open; saving and Discard set a
+  /// flag first, so their own pop goes through.
+  bool get _guardsBack => !_loading && !_saving && !_leaving;
+
+  void _leave([Object? result]) {
+    setState(() => _leaving = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.pop(context, result);
+    });
+  }
+
+  Future<void> _onBack(bool didPop, Object? result) async {
+    if (didPop) return;
+    if (!_hasInput) {
+      _leave(result);
+      return;
+    }
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard this expense?'),
+        content: const Text('What you entered is not saved yet.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep editing'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) _leave(result);
+  }
 
   @override
   void initState() {
@@ -194,7 +237,13 @@ class _ManualEntryScreenState extends State<ManualEntryScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: !_guardsBack,
+    onPopInvokedWithResult: _onBack,
+    child: _buildScreen(context),
+  );
+
+  Widget _buildScreen(BuildContext context) {
     if (_loading) {
       return Scaffold(
         appBar: AppBar(title: const Text('Manual expense')),

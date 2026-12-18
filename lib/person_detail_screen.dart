@@ -89,6 +89,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         context,
       ).showSnackBar(SnackBar(content: Text('${_rm(total)} settled 🎉')));
     } catch (error) {
+      // Shares before the failure are paid; show what actually saved.
+      try {
+        await _reload();
+      } catch (_) {}
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

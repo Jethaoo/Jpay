@@ -193,7 +193,7 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
     final snapshot = await loadPeopleSnapshot(widget.repository);
     if (!mounted) return;
     final person = snapshot.people
-        .where((p) => p.name.toLowerCase() == name.toLowerCase())
+        .where((p) => normalizePersonName(p.name) == normalizePersonName(name))
         .firstOrNull;
     if (person == null) return;
     await Navigator.push(
@@ -287,7 +287,8 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
   ) {
     final owedByFriend = <String, double>{};
     for (final share in shares.where((s) => !s.paid)) {
-      final key = share.friendName.trim().toLowerCase();
+      // Same name rule as Home, so both count the same people.
+      final key = normalizePersonName(share.friendName);
       owedByFriend[key] = (owedByFriend[key] ?? 0) + share.amount;
     }
     final outstanding = owedByFriend.values.fold(0.0, (a, b) => a + b);

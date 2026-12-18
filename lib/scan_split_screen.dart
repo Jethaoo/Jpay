@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import 'app_theme.dart';
 import 'backend/backend_models.dart';
+import 'backend/d1_jpay_repository.dart' show JpayApiException;
 import 'backend/jpay_repository.dart';
 import 'backend/split_engine.dart';
 import 'network_status.dart';
@@ -275,6 +277,15 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
   bool _saving = false;
   String? _error;
 
+  /// Ids for a new expense, kept across save attempts: if a save timed out
+  /// after the server stored it, trying again cannot create a second one.
+  final String _newExpenseId = const Uuid().v4();
+  final String _newAttachmentId = const Uuid().v4();
+
+  /// Snapshot of the split once loaded; back compares against it.
+  String? _baseline;
+  bool _leaving = false;
+
   @override
   void initState() {
     super.initState();
@@ -351,7 +362,10 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
               ? widget.draft.groupId
               : (groups.isEmpty ? null : groups.first.id));
       if (initialGroup != null) await _selectGroup(initialGroup);
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        _baseline = _snapshot();
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -479,7 +493,73 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
     itemAssignmentUnits: _mode == SplitMode.items ? _assignmentUnits : const {},
   );
 
+  /// Everything the user can change on this screen, for spotting unsaved
+  /// edits. Custom amounts not shown yet count as their saved value.
+  String _snapshot() => jsonEncode([
+    _currentExtraction().toJson(),
+    _mode.name,
+    _groupId,
+    _orderedParticipantIds,
+    {
+      for (final id in _orderedParticipantIds)
+        id: _customControllers[id] == null
+            ? widget.draft.customAmountsCents[id] ?? 0
+            : toCents(
+                double.tryParse(_customControllers[id]!.text.trim()) ?? 0,
+              ),
+    },
+  ]);
+
+  /// Back is intercepted while the split is open; saves and the choices
+  /// below set [_leaving] or [_saving] first, so their own pop goes through.
+  bool get _guardsBack => _baseline != null && !_leaving && !_saving;
+
+  void _leave([Object? result]) {
+    setState(() => _leaving = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.pop(context, result);
+    });
+  }
+
+  Future<void> _onBack(bool didPop, Object? result) async {
+    if (didPop) return;
+    if (_snapshot() == _baseline) {
+      _leave(result);
+      return;
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Leave without saving?'),
+        content: Text(
+          widget.isEditing
+              ? 'Your changes to this split are not saved yet.'
+              : 'Your split is not saved yet. The receipt stays in your inbox.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'stay'),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'discard'),
+            child: const Text('Discard'),
+          ),
+          if (!widget.isEditing)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, 'later'),
+              child: const Text('Save for later'),
+            ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'discard') _leave(result);
+    if (choice == 'later') await _saveForLater();
+  }
+
   Future<void> _saveForLater() async {
+    setState(() => _leaving = true);
     await widget.inbox.save(
       widget.draft.copyWith(
         extraction: _extraction == null ? null : _currentExtraction(),
@@ -514,8 +594,8 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
       return;
     }
     setState(() => _saving = true);
-    final expenseId = const Uuid().v4();
-    final attachmentId = const Uuid().v4();
+    final expenseId = _newExpenseId;
+    final attachmentId = _newAttachmentId;
     String? uploadedPath;
     try {
       final image = await widget.inbox.imageFile(widget.draft);
@@ -597,7 +677,12 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
       );
       Navigator.pop(context, true);
     } catch (error) {
-      if (uploadedPath != null) {
+      // Only drop the photo when the server clearly refused the expense.
+      // After a timeout (or 409) the expense may exist and need its photo.
+      final rejected =
+          error is JpayApiException &&
+          (error.status == 400 || error.status == 422);
+      if (uploadedPath != null && rejected) {
         try {
           await widget.repository.deleteExpenseProofs([uploadedPath]);
         } catch (_) {}
@@ -880,7 +965,13 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: !_guardsBack,
+    onPopInvokedWithResult: _onBack,
+    child: _buildScreen(context),
+  );
+
+  Widget _buildScreen(BuildContext context) {
     if (_loading || _scanning) {
       return Scaffold(
         appBar: AppBar(title: const Text('Scan & split')),

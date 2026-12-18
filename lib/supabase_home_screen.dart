@@ -669,7 +669,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                 ].join(' · '),
               ),
               trailing: Text(
-                'RM ${expense.totalWithCharges.toStringAsFixed(2)}',
+                'RM ${(expense.receiptTotal ?? expense.totalWithCharges).toStringAsFixed(2)}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               onTap: () async {
@@ -826,7 +826,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                 ].join(' · '),
               ),
               trailing: Text(
-                'RM ${expense.totalWithCharges.toStringAsFixed(2)}',
+                'RM ${(expense.receiptTotal ?? expense.totalWithCharges).toStringAsFixed(2)}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               onTap: () async {

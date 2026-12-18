@@ -62,6 +62,19 @@ void main() {
     expect(await (await inbox.imageFile(draft)).exists(), isFalse);
   });
 
+  test('clear removes every draft and photo', () async {
+    final source = File('${tempDir.path}/source.jpg');
+    await source.writeAsBytes([1, 2, 3]);
+    await inbox.add(sourcePath: source.path);
+    await inbox.add(sourcePath: source.path);
+    await source.delete();
+
+    await inbox.clear();
+
+    expect(await inbox.list(), isEmpty);
+    expect(tempDir.listSync(), isEmpty);
+  });
+
   test('unscanned draft has no extraction until scanned', () async {
     final source = File('${tempDir.path}/quick.jpg');
     await source.writeAsBytes([9]);

@@ -69,6 +69,26 @@ void main() {
     },
   );
 
+  test('an expired session signs out instead of failing every call', () async {
+    final auth = _FakeTokenProvider(token: null);
+    var requests = 0;
+    final repository = D1JpayRepository(
+      auth,
+      Uri.parse('https://staging.example.test'),
+      httpClient: MockClient((request) async {
+        requests++;
+        return _json({'id': 'user', 'display_name': 'Staging'});
+      }),
+    );
+    addTearDown(repository.dispose);
+    await expectLater(
+      repository.getProfile(),
+      throwsA(isA<JpayApiException>()),
+    );
+    expect(auth.unauthorizedCalls, 1);
+    expect(requests, 0);
+  });
+
   test('shares a group stream and refreshes after a write or resume', () async {
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final auth = _FakeTokenProvider(token: 'valid-token');
@@ -110,6 +130,49 @@ void main() {
     expect(await received.moveNext().timeout(const Duration(seconds: 2)), true);
     expect(received.current.single.name, 'Changed from another device');
     expect(reads, 3);
+  });
+
+  test('a read right after a write gets fresh data, not the cache', () async {
+    final auth = _FakeTokenProvider(token: 'valid-token');
+    var paid = false;
+    final repository = D1JpayRepository(
+      auth,
+      Uri.parse('https://staging.example.test'),
+      pollInterval: const Duration(days: 1),
+      httpClient: MockClient((request) async {
+        if (request.method == 'POST') {
+          paid = true;
+          return _json({'applied': true});
+        }
+        return _json([
+          {
+            'id': 'share',
+            'expense_id': 'expense',
+            'friend_id': 'friend',
+            'friend_name': 'Ahmad',
+            'description': '',
+            'base_amount': 10,
+            'tax_amount': 0,
+            'service_amount': 0,
+            'amount': 10,
+            'paid': paid,
+            'paid_at': paid ? '2026-12-18T00:00:00Z' : null,
+          },
+        ]);
+      }),
+    );
+    addTearDown(repository.dispose);
+    // A screen reads the shares and leaves; the list stays cached for 5 s.
+    final before = await repository.watchExpenseShares('expense').first;
+    expect(before.single.paid, false);
+
+    await repository.markExpenseSharePaid('share');
+
+    final after = await repository
+        .watchExpenseShares('expense')
+        .first
+        .timeout(const Duration(seconds: 2));
+    expect(after.single.paid, true);
   });
 }
 

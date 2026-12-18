@@ -37,8 +37,6 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Jpay uses the camera to attach receipt photos as payment proof.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Jpay uses your location only when you choose to add it to an expense.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Jpay uses your photo library to attach receipt images as payment proof.</string>
 	<key>UILaunchStoryboardName</key>

@@ -26,16 +26,16 @@ the same gangs you always eat with.
   selected (friends pay in full; no partial payments), and a copyable
   reminder message
 - **Circles**: saved participant shortcuts (the old groups), with members,
-  expenses, and outstanding totals
+  expenses, outstanding totals, and an Add expense button that starts in
+  that circle
 - Expense detail with receipt photo, items with assignees, shares with
   paid status, edit details, and delete
-- Manual expense entry for no-receipt spending (Equal | Custom)
+- Manual expense entry for no-receipt spending (Equal | Custom), with
+  friends added in place
+- Light and dark appearance
 - Email and password authentication with Cloudflare Workers + D1 sessions
   (one-time setup codes for new accounts)
 - Private receipt proof in Cloudflare R2 with short-lived signed URLs
-- Preset and reusable custom expense categories
-- Optional transaction locations with OpenStreetMap-backed map and
-  place picker
 - Profile display name and private profile-picture storage
 - iOS-inspired OLED dark theme with graphite surfaces and system-blue actions
 
@@ -58,17 +58,22 @@ lib/
 |   |-- d1_jpay_repository.dart          # Cloudflare Worker API client
 |   |-- jpay_repository.dart             # Repository interface
 |   `-- split_engine.dart                # Cent-exact Items/Equal/Custom math
-|-- services/jpay_auth_service.dart      # Cloudflare session auth
-|-- supabase_home_screen.dart            # People-first home, circles, recent
+|-- services/
+|   |-- jpay_auth_service.dart           # Cloudflare session auth
+|   |-- receipt_scanner.dart             # Cloud-first scan, ML Kit fallback
+|   `-- cloud_receipt_scanner.dart       # Receipt Worker client
+|-- main.dart                            # Entry point
+|-- jpay_app.dart                        # Authentication and app shell
+|-- home_screen.dart                     # People-first home, circles, recent
+|-- circle_detail_screen.dart            # Circle members, totals, history
 |-- scan_split_screen.dart               # Scan, receipt inbox, review & split
 |-- receipt_inbox.dart                   # Local snap-for-later drafts
 |-- people.dart                          # Per-person balance aggregation
 |-- person_detail_screen.dart            # Settle all/selected, reminders
 |-- expense_detail_screen.dart           # Receipt, items, shares, edit/delete
 |-- manual_entry_screen.dart             # No-receipt expense entry
-|-- supabase_group_details_screen.dart   # Circle detail (legacy group screen)
-|-- supabase_app.dart                    # Authentication and app shell
-`-- supabase_profile_screen.dart         # Account and profile pictures
+|-- profile_screen.dart                  # Settings, account, appearance
+`-- widgets/                             # Shared UI pieces
 
 docs/
 |-- scan-first-refactor-plan.md          # Refactor plan and phase record
@@ -78,13 +83,11 @@ supabase/                                # Schema and migration records
 tools/migration/                         # Secure migration utilities
 ```
 
-File names still carry the `supabase_` prefix from the previous backend;
-renaming is cosmetic and deferred. The former Firebase screens remain as
-rollback reference but are no longer initialized by the active runtime.
-
 ## Requirements
 
-- Flutter SDK compatible with Dart `^3.10.4`
+- Flutter 3.50 or newer (CI uses 3.50.2). The Android build uses AGP 9.3.1
+  and Gradle 9.5.0, which need JDK 21 or newer (Android Studio's bundled
+  JDK works)
 - Android Studio or another Flutter-compatible editor
 - Access to the Jpay Cloudflare Workers (D1 API + receipt extraction)
 
@@ -113,21 +116,6 @@ Sign-in uses the account password set on the Cloudflare side (at least
 12 characters). Accounts without a password yet use the one-time setup
 code issued for them via "Have a setup code?" on the login screen.
 
-Map service endpoints are configurable without a new build:
-
-```powershell
-flutter run `
-  --dart-define=JPAY_D1_API_URL=https://jpay-production.example.workers.dev `
-  --dart-define=OSM_TILE_URL=https://tile.openstreetmap.org/{z}/{x}/{y}.png `
-  --dart-define=NOMINATIM_BASE_URL=https://nominatim.openstreetmap.org `
-  --dart-define="MAP_USER_AGENT=Jpay/1.0 (contact@example.com)"
-```
-
-Public OpenStreetMap tile and Nominatim services are best-effort community
-infrastructure. Keep attribution visible, do not prefetch or offline-download
-tiles, use explicit place searches, and configure hosted or self-managed
-OSM-compatible endpoints before usage exceeds their public policies.
-
 To target a specific device:
 
 ```powershell
@@ -135,15 +123,23 @@ flutter devices
 flutter run -d <device-id> --dart-define-from-file=Jpay-release.defines.json
 ```
 
-Never put a database password, service-role key, Worker secret, Firebase
-Admin private key, or user password in the Flutter application.
+Never put a database password, service-role key, or user password in the
+Flutter application. One known exception: `RECEIPT_API_TOKEN` (the receipt
+Worker's `APP_TOKEN`) is compiled into the APK and can be extracted from it,
+so keep release APKs private until the receipt Worker checks the user's
+session instead. Defines files (`*.defines.json`) are git-ignored.
 
 ## Quality checks
 
 ```powershell
-flutter analyze
+flutter analyze --no-fatal-infos
 flutter test
 ```
+
+GitHub Actions runs the same two checks on every pull request and on
+pushes to `main` (`.github/workflows/flutter-ci.yml`). Info-level notices
+(such as the Flutter 3.47+ `material.dart` deprecation) don't fail the
+build; errors and warnings do.
 
 ## Build Android APK
 
@@ -167,9 +163,11 @@ upload keystore in `android/app/build.gradle.kts`.
   D1 batches in the Worker.
 - Profile and expense proof images live in a private R2 bucket scoped to
   the owner; only short-lived signed URLs are shown in the app.
-- Receipt extraction runs in a Cloudflare Worker (Workers AI vision model);
-  the app sends the photo and stores the reviewed structured result,
-  including item assignments, with the expense proof.
+- Receipt extraction runs in a Cloudflare Worker (Workers AI vision model):
+  the receipt photo is sent to it. If the Worker can't be reached, the
+  phone reads the receipt on-device with ML Kit instead. The app stores the
+  reviewed structured result, including item assignments, with the
+  expense proof.
 
 ## Backend migration history
 

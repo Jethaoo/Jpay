@@ -1,0 +1,41 @@
+name: Flutter CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Analyze and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v6
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          # The version Jpay is built and tested with (AGP 9 needs 3.50+).
+          flutter-version: 3.50.2
+          cache: true
+
+      - name: Get packages
+        run: flutter pub get
+
+      # Infos (e.g. the material.dart deprecation notices) don't fail the
+      # build; errors and warnings do.
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test

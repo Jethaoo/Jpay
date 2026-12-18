@@ -15,6 +15,35 @@ import 'widgets/app_ui.dart';
 
 const meParticipantId = 'me';
 
+/// How to reopen a saved split that kept no per-item assignments (an
+/// Equal or Custom split). The mode is not stored, so it is read back from
+/// the saved amounts: Equal when I am in it and everyone's share is within
+/// a cent of each other (Equal hands out leftover cents one by one),
+/// otherwise Custom with each person's saved amount, which always
+/// reproduces the saved split exactly.
+({SplitMode mode, List<String> participantIds, Map<String, int> amountsCents})
+reopenSavedSplit({
+  required int totalCents,
+  required Map<String, int> friendCents,
+}) {
+  final myCents = totalCents - friendCents.values.fold<int>(0, (a, b) => a + b);
+  final amounts = <String, int>{
+    meParticipantId: myCents < 0 ? 0 : myCents,
+    ...friendCents,
+  };
+  final ids = [meParticipantId, ...friendCents.keys];
+  final values = amounts.values;
+  final spread =
+      values.reduce((a, b) => a > b ? a : b) -
+      values.reduce((a, b) => a < b ? a : b);
+  final equal = myCents > 0 && spread <= 1;
+  return (
+    mode: equal ? SplitMode.equal : SplitMode.custom,
+    participantIds: ids,
+    amountsCents: equal ? const {} : amounts,
+  );
+}
+
 String _rm(int cents) => 'RM ${(cents / 100).toStringAsFixed(2)}';
 
 /// Capture entry: camera and gallery as equal options, because receipts
@@ -311,7 +340,9 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
         _merchantController.text = extraction.merchant;
         _totalController.text = extraction.total?.toStringAsFixed(2) ?? '';
         _date = extraction.date ?? DateTime.now();
-        if (_items.isEmpty) _mode = SplitMode.equal;
+        if (_items.isEmpty && _mode == SplitMode.items) {
+          _mode = SplitMode.equal;
+        }
         _scanning = false;
       });
       final initialGroup =
@@ -662,41 +693,45 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
         );
       }
       final merchant = _merchantController.text.trim();
-      await widget.repository.updateExpense(
-        expense.id,
-        ExpenseDraft(
-          id: expense.id,
-          title: merchant.isEmpty ? expense.title : merchant,
-          merchant: merchant,
-          notes: expense.notes,
-          categoryId: expense.categoryId,
-          receiptTotal: _totalCents / 100,
-          location: expense.location,
-          attachments: [
-            for (var i = 0; i < widget.existingAttachments.length; i++)
-              ExpenseAttachmentDraft(
-                id: widget.existingAttachments[i].id,
-                storagePath: widget.existingAttachments[i].storagePath,
-                originalFilename:
-                    widget.existingAttachments[i].originalFilename,
-                mimeType: widget.existingAttachments[i].mimeType,
-                sizeBytes: widget.existingAttachments[i].sizeBytes,
-                sortOrder: i,
-                extraction: i == 0
-                    ? extraction
-                    : widget.existingAttachments[i].extraction,
-              ),
-          ],
-          expenseDate: _date,
-          shares: shares,
-          revision: expense.revision,
-        ),
+      // This screen has no title field, so keep the saved title. Only a
+      // title that was just the merchant name follows a merchant fix.
+      final title = merchant.isNotEmpty && expense.title == expense.merchant
+          ? merchant
+          : expense.title;
+      final saved = ExpenseDraft(
+        id: expense.id,
+        title: title,
+        merchant: merchant,
+        notes: expense.notes,
+        categoryId: expense.categoryId,
+        receiptTotal: _totalCents / 100,
+        location: expense.location,
+        attachments: [
+          for (var i = 0; i < widget.existingAttachments.length; i++)
+            ExpenseAttachmentDraft(
+              id: widget.existingAttachments[i].id,
+              storagePath: widget.existingAttachments[i].storagePath,
+              originalFilename: widget.existingAttachments[i].originalFilename,
+              mimeType: widget.existingAttachments[i].mimeType,
+              sizeBytes: widget.existingAttachments[i].sizeBytes,
+              sortOrder: i,
+              extraction: i == 0
+                  ? extraction
+                  : widget.existingAttachments[i].extraction,
+            ),
+        ],
+        expenseDate: _date,
+        shares: shares,
+        revision: expense.revision,
       );
+      await widget.repository.updateExpense(expense.id, saved);
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Split updated')));
-      Navigator.pop(context, true);
+      // Hand back what was saved, so the detail screen shows it without
+      // re-reading a list that may still be cached.
+      Navigator.pop(context, saved);
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);

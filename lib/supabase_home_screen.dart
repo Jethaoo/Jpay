@@ -662,7 +662,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
               title: Text(expense.title),
               subtitle: Text(
                 [
-                  '${expense.expenseDate.day}/${expense.expenseDate.month}/${expense.expenseDate.year}',
+                  formatDate(expense.expenseDate),
                   if ((snapshot.circleNameByGroupId[expense.groupId] ?? '')
                       .isNotEmpty)
                     snapshot.circleNameByGroupId[expense.groupId]!,
@@ -756,7 +756,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                 subtitle: Text(
                   [
                     if (person.oldestUnpaidDate != null)
-                      'since ${person.oldestUnpaidDate!.day}/${person.oldestUnpaidDate!.month}',
+                      'since ${formatDayMonth(person.oldestUnpaidDate!)}',
                     ...person.circleNames,
                   ].join(' · '),
                 ),
@@ -819,7 +819,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
               title: Text(expense.title),
               subtitle: Text(
                 [
-                  '${expense.expenseDate.day}/${expense.expenseDate.month}/${expense.expenseDate.year}',
+                  formatDate(expense.expenseDate),
                   if ((snapshot.circleNameByGroupId[expense.groupId] ?? '')
                       .isNotEmpty)
                     snapshot.circleNameByGroupId[expense.groupId]!,

@@ -55,6 +55,92 @@ class _FakeRepository extends Fake implements JpayRepository {
     createdExpense = expense;
     return expense.id!;
   }
+
+  ExpenseDraft? updatedExpense;
+
+  @override
+  Future<void> updateExpense(String expenseId, ExpenseDraft expense) async {
+    updatedExpense = expense;
+  }
+}
+
+ExpenseRecord _savedExpense() => ExpenseRecord(
+  id: 'expense-1',
+  groupId: 'group-1',
+  // Renamed with Edit details after the scan; the merchant stayed.
+  title: 'Team lunch',
+  merchant: 'Mamak',
+  baseTotal: 15,
+  taxPercent: 0,
+  servicePercent: 0,
+  taxAmount: 0,
+  serviceAmount: 0,
+  totalWithCharges: 15,
+  receiptTotal: 30,
+  expenseDate: DateTime.utc(2026, 12, 17, 16),
+  revision: 3,
+);
+
+const _ahmadShare = ExpenseShareRecord(
+  id: 'share-1',
+  expenseId: 'expense-1',
+  friendId: 'friend-1',
+  friendName: 'Ahmad',
+  description: '',
+  baseAmount: 15,
+  taxAmount: 0,
+  serviceAmount: 0,
+  amount: 15,
+  paid: false,
+  paidAt: null,
+);
+
+/// Opens the split editor the way Expense detail does and returns what it
+/// pops with once "Save split" is tapped.
+Future<Object?> _saveEditedSplit(
+  WidgetTester tester, {
+  required _FakeRepository repository,
+  required ReceiptDraft draft,
+}) async {
+  final tempDir = Directory.systemTemp.createTempSync('scan_split_edit');
+  addTearDown(() => tempDir.deleteSync(recursive: true));
+  tester.view.physicalSize = const Size(1200, 2600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  Object? popped;
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: ThemeData.dark(),
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async {
+            popped = await Navigator.push<Object?>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ScanSplitScreen(
+                  repository: repository,
+                  inbox: ReceiptInbox(directory: () async => tempDir),
+                  draft: draft,
+                  editingExpense: _savedExpense(),
+                  existingShares: const [_ahmadShare],
+                ),
+              ),
+            );
+          },
+          child: const Text('open'),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('Save split'));
+  await tester.runAsync(() async {
+    await tester.tap(find.text('Save split'));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+  });
+  await tester.pumpAndSettle();
+  return popped;
 }
 
 void main() {
@@ -145,5 +231,97 @@ void main() {
       containsAll(['me', 'friend-1']),
     );
     expect(await tester.runAsync(() => inbox.list()), isEmpty);
+  });
+
+  group('reopenSavedSplit', () {
+    test('equal split with a leftover cent reopens as Equal', () {
+      // RM10.00 three ways: 3.34 / 3.33 / 3.33.
+      final reopen = reopenSavedSplit(
+        totalCents: 1000,
+        friendCents: {'friend-1': 333, 'friend-2': 333},
+      );
+      expect(reopen.mode, SplitMode.equal);
+      expect(reopen.participantIds, ['me', 'friend-1', 'friend-2']);
+    });
+
+    test('uneven split reopens as Custom with every saved amount', () {
+      final reopen = reopenSavedSplit(
+        totalCents: 3000,
+        friendCents: {'friend-1': 2000},
+      );
+      expect(reopen.mode, SplitMode.custom);
+      expect(reopen.amountsCents, {'me': 1000, 'friend-1': 2000});
+    });
+
+    test('a split without me reopens as Custom so me stays at 0', () {
+      final reopen = reopenSavedSplit(
+        totalCents: 3000,
+        friendCents: {'friend-1': 1500, 'friend-2': 1500},
+      );
+      expect(reopen.mode, SplitMode.custom);
+      expect(reopen.amountsCents['me'], 0);
+    });
+  });
+
+  testWidgets('edit split keeps the renamed title and reopens Equal', (
+    tester,
+  ) async {
+    final repository = _FakeRepository();
+    final popped = await _saveEditedSplit(
+      tester,
+      repository: repository,
+      draft: ReceiptDraft(
+        id: 'edit-expense-1',
+        createdAt: DateTime(2026, 12, 18),
+        imageFileName: '',
+        // Seeded from the saved expense, as Expense detail now does.
+        extraction: ReceiptExtraction(
+          rawText: '',
+          merchant: 'Mamak',
+          total: 30,
+          date: DateTime.utc(2026, 12, 17, 16).toLocal(),
+          script: 'cloud',
+        ),
+        groupId: 'group-1',
+        mode: SplitMode.equal,
+        participantIds: const ['me', 'friend-1'],
+      ),
+    );
+
+    final saved = repository.updatedExpense!;
+    expect(saved.title, 'Team lunch');
+    expect(saved.receiptTotal, 30);
+    expect(saved.revision, 3);
+    expect(saved.shares.single.friendId, 'friend-1');
+    expect(saved.shares.single.baseAmount, 15);
+    // The detail screen updates itself from this instead of a cached list.
+    expect(popped, same(saved));
+  });
+
+  testWidgets('a reopened Custom split with no items stays Custom', (
+    tester,
+  ) async {
+    final repository = _FakeRepository();
+    await _saveEditedSplit(
+      tester,
+      repository: repository,
+      draft: ReceiptDraft(
+        id: 'edit-expense-1',
+        createdAt: DateTime(2026, 12, 18),
+        imageFileName: '',
+        extraction: const ReceiptExtraction(
+          rawText: '',
+          merchant: 'Mamak',
+          total: 30,
+          script: 'cloud',
+        ),
+        groupId: 'group-1',
+        mode: SplitMode.custom,
+        participantIds: const ['me', 'friend-1'],
+        customAmountsCents: const {'me': 1000, 'friend-1': 2000},
+      ),
+    );
+
+    expect(repository.updatedExpense!.shares.single.baseAmount, 20);
   });
 }

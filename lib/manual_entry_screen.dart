@@ -160,6 +160,9 @@ class _ManualEntryScreenState extends State<ManualEntryScreen> {
           id: const Uuid().v4(),
           title: _titleController.text.trim(),
           categoryId: _categoryId,
+          // My share is receiptTotal minus the friends' shares, so the
+          // total must include my part even though it has no share row.
+          receiptTotal: _totalCents / 100,
           expenseDate: _date,
           shares: [
             for (final entry in result.sharesCents.entries)

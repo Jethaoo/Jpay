@@ -2,6 +2,19 @@ import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
 
+/// Day/month/year in the phone's time zone. Dates come back from the
+/// server in UTC, so 18/12 in Malaysia arrives as 17/12 16:00Z.
+String formatDate(DateTime date) {
+  final local = date.toLocal();
+  return '${local.day}/${local.month}/${local.year}';
+}
+
+/// Day/month in the phone's time zone.
+String formatDayMonth(DateTime date) {
+  final local = date.toLocal();
+  return '${local.day}/${local.month}';
+}
+
 class AppSectionCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;

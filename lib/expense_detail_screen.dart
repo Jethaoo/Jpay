@@ -3,13 +3,14 @@ import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'backend/backend_models.dart';
 import 'backend/jpay_repository.dart';
+import 'backend/split_engine.dart';
 import 'network_status.dart';
 import 'receipt_inbox.dart';
 import 'scan_split_screen.dart';
 import 'widgets/app_ui.dart';
 
 String _rm(double amount) => 'RM ${amount.toStringAsFixed(2)}';
-String _date(DateTime date) => '${date.day}/${date.month}/${date.year}';
+String _date(DateTime date) => formatDate(date);
 
 /// One expense explained: receipt, items with who shared them, shares
 /// with paid status. Edit details and delete live here; re-assigning
@@ -90,7 +91,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   Future<void> _editDetails() async {
     final titleController = TextEditingController(text: _expense.title);
     final merchantController = TextEditingController(text: _expense.merchant);
-    var date = _expense.expenseDate;
+    var date = _expense.expenseDate.toLocal();
     final saved = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -206,6 +207,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           location: _expense.location,
           attachmentCount: _expense.attachmentCount,
           revision: (_expense.revision ?? 0) + 1,
+          createdAt: _expense.createdAt,
         );
       });
       ScaffoldMessenger.of(
@@ -270,9 +272,28 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   }
 
   Future<void> _editSplit() async {
-    final extraction = _extraction;
-    if (extraction == null) return;
-    final changed = await Navigator.push<bool>(
+    final scanned = _extraction;
+    if (scanned == null) return;
+    // Start from the expense as saved, not as first scanned, so edits made
+    // with Edit details are not put back to the scanned values.
+    final extraction = scanned.copyWith(
+      merchant: _expense.merchant,
+      date: _expense.expenseDate.toLocal(),
+      total: _expense.receiptTotal ?? scanned.total,
+    );
+    // Item splits reopen from their saved assignments. Equal and Custom
+    // splits keep none, so rebuild them from the saved shares.
+    final reopen = extraction.itemAssignments.isEmpty
+        ? reopenSavedSplit(
+            totalCents: toCents(extraction.total ?? 0),
+            friendCents: {
+              for (final share in _shares)
+                if (share.friendId != null)
+                  share.friendId!: toCents(share.amount),
+            },
+          )
+        : null;
+    final saved = await Navigator.push<ExpenseDraft>(
       context,
       MaterialPageRoute(
         builder: (_) => ScanSplitScreen(
@@ -285,6 +306,9 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
             mimeType: 'image/jpeg',
             extraction: extraction,
             groupId: _expense.groupId,
+            mode: reopen?.mode ?? SplitMode.items,
+            participantIds: reopen?.participantIds ?? const ['me'],
+            customAmountsCents: reopen?.amountsCents ?? const {},
           ),
           editingExpense: _expense,
           existingShares: _shares,
@@ -293,25 +317,25 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
         ),
       ),
     );
-    if (changed == true && mounted) {
-      // Revision moved; reload shares and bump local revision.
+    if (saved != null && mounted) {
+      // Show what was saved, bump the revision, then reload the shares.
       setState(() {
         _expense = ExpenseRecord(
           id: _expense.id,
           groupId: _expense.groupId,
-          title: _expense.title,
+          title: saved.title,
           baseTotal: _expense.baseTotal,
           taxPercent: _expense.taxPercent,
           servicePercent: _expense.servicePercent,
           taxAmount: _expense.taxAmount,
           serviceAmount: _expense.serviceAmount,
           totalWithCharges: _expense.totalWithCharges,
-          expenseDate: _expense.expenseDate,
-          merchant: _expense.merchant,
+          expenseDate: saved.expenseDate ?? _expense.expenseDate,
+          merchant: saved.merchant,
           notes: _expense.notes,
           categoryId: _expense.categoryId,
           categoryName: _expense.categoryName,
-          receiptTotal: _expense.receiptTotal,
+          receiptTotal: saved.receiptTotal,
           location: _expense.location,
           attachmentCount: _expense.attachmentCount,
           revision: (_expense.revision ?? 0) + 1,

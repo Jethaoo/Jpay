@@ -9,7 +9,7 @@ import 'people.dart';
 import 'widgets/app_ui.dart';
 
 String _rm(double amount) => 'RM ${amount.toStringAsFixed(2)}';
-String _date(DateTime date) => '${date.day}/${date.month}/${date.year}';
+String _date(DateTime date) => formatDate(date);
 
 /// One person, one balance across all circles. Friends pay in full:
 /// settle per expense or settle all, no partial payments.

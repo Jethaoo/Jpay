@@ -8,6 +8,7 @@ import 'package:jpay/backend/backend_models.dart';
 import 'package:jpay/backend/jpay_repository.dart';
 import 'package:jpay/receipt_inbox.dart';
 import 'package:jpay/scan_split_screen.dart';
+import 'package:jpay/services/receipt_scanner.dart';
 
 class _FakeRepository extends Fake implements JpayRepository {
   ExpenseDraft? createdExpense;
@@ -473,5 +474,142 @@ void main() {
     await tester.tap(find.text('Discard'));
     await tester.pumpAndSettle();
     expect(find.text('Edit split'), findsNothing);
+  });
+
+  Future<ReceiptDraft> unscannedDraft(
+    WidgetTester tester,
+    Directory dir,
+  ) async {
+    final inbox = ReceiptInbox(directory: () async => dir);
+    final source = File('${dir.path}/receipt.jpg')..writeAsBytesSync([1, 2]);
+    return await tester.runAsync(() => inbox.add(sourcePath: source.path))
+        as ReceiptDraft;
+  }
+
+  testWidgets('a failed scan offers try again and split without scan', (
+    tester,
+  ) async {
+    final tempDir = Directory.systemTemp.createTempSync('scan_split_fail');
+    addTearDown(() {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } on FileSystemException catch (_) {}
+    });
+    final draft = await unscannedDraft(tester, tempDir);
+    tester.view.physicalSize = const Size(1200, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: ScanSplitScreen(
+          repository: _FakeRepository(),
+          inbox: ReceiptInbox(directory: () async => tempDir),
+          draft: draft,
+          scanner: ReceiptScanner(
+            onDevice: (_) async => throw Exception('camera roll unreadable'),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not read this receipt'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    await tester.tap(find.text('Split without scan'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pumpAndSettle();
+
+    // No items read, so it opens an Equal split with the total typed in.
+    expect(find.text('Review & split'), findsOneWidget);
+    expect(find.text('Enter the receipt total'), findsWidgets);
+  });
+
+  testWidgets('a slow scan shows time and lets you split later', (
+    tester,
+  ) async {
+    final tempDir = Directory.systemTemp.createTempSync('scan_split_slow');
+    addTearDown(() {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } on FileSystemException catch (_) {}
+    });
+    final draft = await unscannedDraft(tester, tempDir);
+    final reading = Completer<ReceiptExtraction>();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.push<Object?>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ScanSplitScreen(
+                  repository: _FakeRepository(),
+                  inbox: ReceiptInbox(directory: () async => tempDir),
+                  draft: draft,
+                  scanner: ReceiptScanner(onDevice: (_) => reading.future),
+                ),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('Reading your receipt… 3 s'), findsOneWidget);
+
+    await tester.tap(find.text('Split later'));
+    await tester.pumpAndSettle();
+    expect(find.text('open'), findsOneWidget);
+    reading.complete(const ReceiptExtraction(rawText: '', script: 'cloud'));
+  });
+
+  testWidgets('deleting from the inbox asks first', (tester) async {
+    final tempDir = Directory.systemTemp.createTempSync('inbox_delete');
+    addTearDown(() {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } on FileSystemException catch (_) {}
+    });
+    final inbox = ReceiptInbox(directory: () async => tempDir);
+    await unscannedDraft(tester, tempDir);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: ReceiptInboxScreen(repository: _FakeRepository(), inbox: inbox),
+      ),
+    );
+    // The inbox reads real files in several steps; give each one real time
+    // and a frame.
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('Unscanned receipt'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Delete draft'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Delete this receipt?'), findsOneWidget);
+    await tester.tap(find.text('Keep'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Unscanned receipt'), findsOneWidget);
+    expect(await tester.runAsync(() => inbox.list()), hasLength(1));
   });
 }

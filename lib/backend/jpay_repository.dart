@@ -72,6 +72,21 @@ abstract class JpayRepository {
   Future<String?> createCirclePhotoUrl(String groupId) async => null;
 }
 
+/// A repository that caches lists can be told they are out of date, e.g.
+/// on pull-to-refresh, so the next read goes to the server.
+abstract interface class CachedRepository {
+  void invalidateCache();
+}
+
+extension JpayRepositoryRefresh on JpayRepository {
+  void refreshCache() {
+    final repository = this;
+    if (repository is CachedRepository) {
+      (repository as CachedRepository).invalidateCache();
+    }
+  }
+}
+
 abstract interface class GroupScopedExpenseShares {
   Stream<List<ExpenseShareRecord>> watchGroupExpenseShares(String groupId);
 }

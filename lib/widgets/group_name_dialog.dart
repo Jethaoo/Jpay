@@ -35,7 +35,7 @@ class _GroupNameDialogState extends State<GroupNameDialog> {
   void _submit() {
     final value = _controller.text.trim();
     if (value.isEmpty) {
-      setState(() => _errorText = 'Enter a group name.');
+      setState(() => _errorText = 'Enter a circle name.');
       return;
     }
     FocusScope.of(context).unfocus();
@@ -57,7 +57,7 @@ class _GroupNameDialogState extends State<GroupNameDialog> {
           if (_errorText != null) setState(() => _errorText = null);
         },
         decoration: InputDecoration(
-          labelText: 'Group name',
+          labelText: 'Circle name',
           errorText: _errorText,
         ),
       ),

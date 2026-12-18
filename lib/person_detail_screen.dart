@@ -123,20 +123,20 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   Future<void> _showReminder() async {
     final text = buildReminderText(_person);
     if (text.isEmpty) return;
-    await showDialog<void>(
+    final copied = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Reminder message'),
         content: SelectableText(text),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(context, false),
             child: const Text('Close'),
           ),
           FilledButton.icon(
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: text));
-              if (context.mounted) Navigator.pop(context);
+              if (context.mounted) Navigator.pop(context, true);
             },
             icon: const Icon(Icons.copy_outlined),
             label: const Text('Copy'),
@@ -144,7 +144,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         ],
       ),
     );
-    if (!mounted) return;
+    // Only after Copy; Close or tapping outside copies nothing.
+    if (copied != true || !mounted) return;
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Copied — paste it anywhere')));
@@ -290,10 +291,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                     onTap: share.expense == null
                         ? null
                         : () => _openExpense(share),
-                    leading: const Icon(
-                      Icons.check_circle,
-                      color: AppPalette.green,
-                    ),
+                    leading: Icon(Icons.check_circle, color: AppPalette.green),
                     title: Text(share.expense?.title ?? 'Expense'),
                     subtitle: Text(
                       [

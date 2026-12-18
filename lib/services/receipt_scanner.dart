@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 import '../backend/backend_config.dart';
@@ -35,6 +36,8 @@ class ReceiptScanner {
     try {
       return await cloud.scan(imagePath);
     } on CloudReceiptScanException catch (error) {
+      // The technical cause is for the log; people get a plain sentence.
+      debugPrint('Cloud receipt scan failed, using on-device: $error');
       final local = await _onDevice(imagePath);
       return ReceiptExtraction(
         rawText: local.rawText,
@@ -44,7 +47,8 @@ class ReceiptScanner {
         items: local.items,
         script: local.script,
         issues: [
-          '$error Used the on-device scan instead; check every field.',
+          "The cloud scan wasn't available, so your phone read this "
+              'receipt instead. Check every field.',
           ...local.issues,
         ],
       );

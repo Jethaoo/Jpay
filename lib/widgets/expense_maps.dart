@@ -192,7 +192,7 @@ class _ExpenseLocationPickerScreenState
                             point: center,
                             width: 52,
                             height: 52,
-                            child: const Icon(
+                            child: Icon(
                               Icons.location_pin,
                               color: AppPalette.red,
                               size: 44,
@@ -301,7 +301,7 @@ class ExpenseHistoryMap extends StatelessWidget {
                         'RM ${expense.totalWithCharges.toStringAsFixed(2)}',
                     child: IconButton(
                       onPressed: () => onSelected(expense),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.location_pin,
                         color: AppPalette.red,
                         size: 40,

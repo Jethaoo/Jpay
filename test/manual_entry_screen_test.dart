@@ -15,7 +15,21 @@ class _FakeRepository extends Fake implements JpayRepository {
       totalOwed: 0,
       createdAt: DateTime(2026, 12, 1),
     ),
+    GroupRecord(
+      id: 'group-2',
+      name: 'Flatmates',
+      totalOwed: 0,
+      createdAt: DateTime(2026, 12, 2),
+    ),
   ]);
+
+  final addedFriends = <String>[];
+
+  @override
+  Future<GroupFriendRecord> addFriend(String groupId, String name) async {
+    addedFriends.add('$groupId:$name');
+    return GroupFriendRecord(id: 'friend-new', groupId: groupId, name: name);
+  }
 
   @override
   Stream<List<GroupFriendRecord>> watchFriends(String groupId) =>
@@ -55,7 +69,11 @@ void main() {
       find.widgetWithText(TextField, 'Title'),
       'Movie tickets',
     );
-    await tester.enterText(find.widgetWithText(TextField, 'Amount (RM)'), '90');
+    // Typed with a decimal comma, as many phone keyboards offer.
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Amount (RM)'),
+      '90,00',
+    );
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save expense'));
     await tester.runAsync(() async {
@@ -101,5 +119,38 @@ void main() {
     await tester.tap(find.text('Discard'));
     await tester.pumpAndSettle();
     expect(find.text('Manual expense'), findsNothing);
+  });
+
+  testWidgets('from a circle page it starts there and can add a friend', (
+    tester,
+  ) async {
+    final repository = _FakeRepository();
+    tester.view.physicalSize = const Size(1200, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: ManualEntryScreen(
+          repository: repository,
+          initialGroupId: 'group-2',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Flatmates'), findsOneWidget);
+    expect(find.text('Movie night'), findsNothing);
+
+    await tester.tap(find.text('Add friend'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Raj Kumar');
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+
+    expect(repository.addedFriends, ['group-2:Raj Kumar']);
+    final chip = tester.widget<FilterChip>(
+      find.widgetWithText(FilterChip, 'Raj Kumar'),
+    );
+    expect(chip.selected, isTrue);
   });
 }

@@ -1035,10 +1035,7 @@ class ManageGroupsScreen extends StatelessWidget {
                             _showEditGroupName(context, group.id, groupName),
                       ),
                       IconButton(
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          color: AppPalette.red,
-                        ),
+                        icon: Icon(Icons.delete_outline, color: AppPalette.red),
                         tooltip: "Delete group",
                         onPressed: () => _showDeleteConfirmation(
                           context,

@@ -5,9 +5,12 @@ import 'app_theme.dart';
 import 'backend/backend_models.dart';
 import 'backend/jpay_repository.dart';
 import 'expense_detail_screen.dart';
+import 'manual_entry_screen.dart';
 import 'network_status.dart';
 import 'people.dart';
 import 'person_detail_screen.dart';
+import 'receipt_inbox.dart';
+import 'scan_split_screen.dart';
 import 'widgets/app_ui.dart';
 import 'widgets/group_name_dialog.dart';
 
@@ -189,8 +192,22 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
     }
   }
 
+  /// Name of the member whose page is loading, shown as a spinner on the
+  /// row: building their totals reads every circle and can take seconds.
+  String? _openingName;
+
   Future<void> _openPerson(String name) async {
-    final snapshot = await loadPeopleSnapshot(widget.repository);
+    if (_openingName != null) return;
+    setState(() => _openingName = name);
+    PeopleSnapshot snapshot;
+    try {
+      snapshot = await loadPeopleSnapshot(widget.repository);
+    } catch (error) {
+      if (mounted) _showError(error, 'open this member');
+      return;
+    } finally {
+      if (mounted) setState(() => _openingName = null);
+    }
     if (!mounted) return;
     final person = snapshot.people
         .where((p) => normalizePersonName(p.name) == normalizePersonName(name))
@@ -211,9 +228,58 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
     );
   }
 
+  /// Add an expense already set to this circle: scan or type it in.
+  Future<void> _addExpense() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.document_scanner_outlined),
+              title: const Text('Scan a receipt'),
+              onTap: () => Navigator.pop(context, 'scan'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_note_outlined),
+              title: const Text('Enter manually'),
+              subtitle: const Text('For expenses without a receipt'),
+              onTap: () => Navigator.pop(context, 'manual'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'scan') {
+      await startScanSplit(
+        context,
+        repository: widget.repository,
+        inbox: ReceiptInbox.shared,
+        groupId: _groupId,
+      );
+    } else {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ManualEntryScreen(
+            repository: widget.repository,
+            initialGroupId: _groupId,
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _busy ? null : _addExpense,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Add expense'),
+      ),
       appBar: AppBar(
         title: Text(_name),
         actions: [
@@ -423,11 +489,20 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
                           ? 'Owes RM ${(owedByFriend[friends[i].name.trim().toLowerCase()]!).toStringAsFixed(2)} here'
                           : 'Settled here',
                     ),
-                    trailing: IconButton(
-                      tooltip: 'Remove from circle',
-                      icon: const Icon(Icons.person_remove_outlined),
-                      onPressed: () => _removeMember(friends[i]),
-                    ),
+                    trailing: _openingName == friends[i].name
+                        ? const SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Padding(
+                              padding: EdgeInsets.all(14),
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        : IconButton(
+                            tooltip: 'Remove from circle',
+                            icon: const Icon(Icons.person_remove_outlined),
+                            onPressed: () => _removeMember(friends[i]),
+                          ),
                     onTap: () => _openPerson(friends[i].name),
                   ),
                 ],
@@ -443,7 +518,7 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
         if (expenses.isEmpty)
           AppSectionCard(
             child: Text(
-              'No expenses yet. Scan a receipt from Home.',
+              'No expenses yet. Tap Add expense to record one.',
               style: TextStyle(color: AppPalette.secondaryLabel),
             ),
           )

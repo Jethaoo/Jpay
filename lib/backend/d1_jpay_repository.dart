@@ -21,7 +21,8 @@ class JpayApiException implements Exception {
   String toString() => message;
 }
 
-class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
+class D1JpayRepository
+    implements JpayRepository, GroupScopedExpenseShares, CachedRepository {
   final JpayTokenProvider _auth;
   final Uri _origin;
   final http.Client _http;
@@ -73,6 +74,9 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
       query.refresh();
     }
   }
+
+  @override
+  void invalidateCache() => _invalidateQueries();
 
   /// After this phone saves something, every cached list may be out of
   /// date: new readers wait for a fresh load instead of the cached copy.

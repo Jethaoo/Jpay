@@ -34,7 +34,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Create'));
     await tester.pump();
-    expect(find.text('Enter a group name.'), findsOneWidget);
+    expect(find.text('Enter a circle name.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '  Road trip  ');
     await tester.tap(find.widgetWithText(FilledButton, 'Create'));

@@ -1164,10 +1164,7 @@ class _ExpenseHistoryCard extends StatelessWidget {
                     IconButton(
                       onPressed: () => onMarkPaid(share),
                       tooltip: 'Mark paid',
-                      icon: const Icon(
-                        Icons.done_rounded,
-                        color: AppPalette.green,
-                      ),
+                      icon: Icon(Icons.done_rounded, color: AppPalette.green),
                     ),
                 ],
               ),
@@ -1661,7 +1658,7 @@ class _ProofThumbnailCard extends StatelessWidget {
                                   label: 'Move later',
                                 ),
                               ),
-                            const PopupMenuItem(
+                            PopupMenuItem(
                               value: 'remove',
                               child: _ProofMenuLabel(
                                 icon: Icons.delete_outline_rounded,
@@ -2226,7 +2223,7 @@ class _CategoryPickerField extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
             child: Text(
               errorText!,
-              style: const TextStyle(color: AppPalette.red, fontSize: 12),
+              style: TextStyle(color: AppPalette.red, fontSize: 12),
             ),
           ),
         ],
@@ -3518,7 +3515,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
     final discard = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        icon: const Icon(Icons.edit_note_rounded, color: AppPalette.orange),
+        icon: Icon(Icons.edit_note_rounded, color: AppPalette.orange),
         title: const Text('Discard this expense?'),
         content: const Text(
           'Your unsaved details, amounts, and proof changes will be lost.',
@@ -3647,7 +3644,7 @@ class _ExpenseEditorDialogState extends State<_ExpenseEditorDialog> {
               liveRegion: true,
               child: Text(
                 _participantsError!,
-                style: const TextStyle(color: AppPalette.red, fontSize: 13),
+                style: TextStyle(color: AppPalette.red, fontSize: 13),
               ),
             ),
           ],
@@ -5057,7 +5054,7 @@ class _ParticipantCard extends StatelessWidget {
                 ),
               ),
               if (row.paid)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(right: 4),
                   child: Text(
                     'Paid',

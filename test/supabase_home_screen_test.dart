@@ -58,9 +58,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Testing'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Group actions'));
+    await tester.tap(find.byTooltip('Circle actions'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete group'));
+    await tester.tap(find.text('Delete circle'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pump();
@@ -104,5 +104,61 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Testing'), findsWidgets);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('people that fail to load show an error, not zero owed', (
+    tester,
+  ) async {
+    // _HomeRepository has no watchExpenses, so loading people fails.
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: SupabaseHomeScreen(
+          repository: _HomeRepository(),
+          userEmail: 'tester@example.com',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('People'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Try again'), findsOneWidget);
+    expect(
+      find.textContaining('load your people and expenses'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('bottom nav tells screen readers which tab is open', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: SupabaseHomeScreen(
+          repository: _HomeRepository(),
+          userEmail: 'tester@example.com',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Home tab')),
+      matchesSemantics(
+        label: 'Home tab',
+        isButton: true,
+        isSelected: true,
+        hasSelectedState: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(
+      tester.getSize(find.bySemanticsLabel('Circles tab')).height,
+      greaterThanOrEqualTo(48),
+    );
+    semantics.dispose();
   });
 }

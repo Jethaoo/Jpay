@@ -40,4 +40,35 @@ void main() {
     expect(scheme.brightness, Brightness.light);
     expect(scheme.onPrimary, const Color(0xFFFFFFFF));
   });
+
+  testWidgets('switching appearance repaints widgets that ignore Theme', (
+    tester,
+  ) async {
+    addTearDown(() => AppPalette.darkMode = true);
+    AppPalette.darkMode = true;
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: _OwedAmount(),
+      ),
+    );
+    Color shown() => tester.widget<Text>(find.text('RM 12.00')).style!.color!;
+    expect(shown(), const Color(0xFFFF9F0A));
+
+    AppPalette.darkMode = false;
+    rebuildAllForPalette();
+    await tester.pump();
+
+    // The deeper light-mode orange reads on white (the dark one is ~2:1).
+    expect(shown(), const Color(0xFFC93400));
+  });
+}
+
+/// A const widget reading AppPalette directly, like the home cards.
+class _OwedAmount extends StatelessWidget {
+  const _OwedAmount();
+
+  @override
+  Widget build(BuildContext context) =>
+      Text('RM 12.00', style: TextStyle(color: AppPalette.orange));
 }

@@ -43,6 +43,10 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
   String? _profilePhotoUrl;
   int _inboxCount = 0;
   PeopleSnapshot? _peopleSnapshot;
+
+  /// Set when people/expenses fail to load and nothing is shown yet, so the
+  /// tab shows an error with Try again instead of "nobody owes you".
+  Object? _peopleError;
   int _tab = 0;
   bool _circlesShowExpenses = false;
 
@@ -85,11 +89,36 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
   Future<void> _loadPeople() async {
     try {
       final snapshot = await loadPeopleSnapshot(_repository);
-      if (mounted) setState(() => _peopleSnapshot = snapshot);
-    } catch (_) {
-      // Groups stream surfaces load errors; people section is additive.
+      if (mounted) {
+        setState(() {
+          _peopleSnapshot = snapshot;
+          _peopleError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _peopleError = error);
     }
   }
+
+  /// Pull-to-refresh: drop cached lists, then reload everything shown.
+  Future<void> _refresh() async {
+    _repository.refreshCache();
+    await Future.wait([_loadPeople(), _loadInboxCount()]);
+  }
+
+  /// Shown in place of people/expenses when they failed to load.
+  List<Widget> _peopleErrorState() => [
+    AppErrorState(
+      message: networkAwareErrorMessage(
+        _peopleError!,
+        action: 'load your people and expenses',
+      ),
+      onRetry: () {
+        setState(() => _peopleError = null);
+        _loadPeople();
+      },
+    ),
+  ];
 
   Future<void> _openPerson(PersonSummary person) async {
     await Navigator.push(
@@ -128,12 +157,12 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
   }
 
   Future<void> _createGroup() async {
-    final name = await _showNameDialog(title: 'New group');
+    final name = await _showNameDialog(title: 'New circle');
     if (name == null) return;
     try {
       await _repository.createGroup(name);
     } catch (error) {
-      _showError(error, 'create this group');
+      _showError(error, 'create this circle');
     }
   }
 
@@ -166,14 +195,14 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
 
   Future<void> _renameGroup(GroupRecord group) async {
     final name = await _showNameDialog(
-      title: 'Rename group',
+      title: 'Rename circle',
       initialValue: group.name,
     );
     if (name == null || name == group.name) return;
     try {
       await _repository.renameGroup(group.id, name);
     } catch (error) {
-      _showError(error, 'rename this group');
+      _showError(error, 'rename this circle');
     }
   }
 
@@ -181,7 +210,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete group?'),
+        title: const Text('Delete circle?'),
         content: Text(
           'Delete “${group.name}” and all of its expense history? '
           'This cannot be undone.',
@@ -209,7 +238,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
       ).showSnackBar(SnackBar(content: Text('${group.name} deleted')));
     } catch (error) {
       if (mounted) setState(() => _hiddenGroupIds.remove(group.id));
-      _showError(error, 'delete this group');
+      _showError(error, 'delete this circle');
     }
   }
 
@@ -388,155 +417,161 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
               authService: widget.authService,
               embedded: true,
             )
-          : StreamBuilder<List<GroupRecord>>(
-              stream: _repository.watchGroups(),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return AppErrorState(
-                    message: networkAwareErrorMessage(
-                      snapshot.error!,
-                      action: 'load your groups',
-                    ),
+          : RefreshIndicator(
+              onRefresh: _refresh,
+              child: StreamBuilder<List<GroupRecord>>(
+                stream: _repository.watchGroups(),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return AppErrorState(
+                      message: networkAwareErrorMessage(
+                        snapshot.error!,
+                        action: 'load your circles',
+                      ),
+                    );
+                  }
+                  if (!snapshot.hasData) {
+                    return const AppLoadingList(itemCount: 4);
+                  }
+
+                  final serverGroups = snapshot.data!;
+                  _hiddenGroupIds.removeWhere(
+                    (id) => !serverGroups.any((group) => group.id == id),
                   );
-                }
-                if (!snapshot.hasData) {
-                  return const AppLoadingList(itemCount: 4);
-                }
+                  final groups = serverGroups
+                      .where((group) => !_hiddenGroupIds.contains(group.id))
+                      .toList();
+                  final query = _query.toLowerCase();
+                  final visible = groups
+                      .where(
+                        (group) => group.name.toLowerCase().contains(query),
+                      )
+                      .toList();
+                  final totalOwed = groups.fold<double>(
+                    0,
+                    (total, group) => total + group.totalOwed,
+                  );
 
-                final serverGroups = snapshot.data!;
-                _hiddenGroupIds.removeWhere(
-                  (id) => !serverGroups.any((group) => group.id == id),
-                );
-                final groups = serverGroups
-                    .where((group) => !_hiddenGroupIds.contains(group.id))
-                    .toList();
-                final query = _query.toLowerCase();
-                final visible = groups
-                    .where((group) => group.name.toLowerCase().contains(query))
-                    .toList();
-                final totalOwed = groups.fold<double>(
-                  0,
-                  (total, group) => total + group.totalOwed,
-                );
-
-                if (_tab == 1) return _circlesTab(groups, visible, query);
-                if (_tab == 2) {
+                  if (_tab == 1) return _circlesTab(groups, visible, query);
+                  if (_tab == 2) {
+                    return ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 104),
+                      children: [
+                        _SearchField(
+                          controller: _searchController,
+                          query: _query,
+                          onChanged: (value) =>
+                              setState(() => _query = value.trim()),
+                          onClear: () {
+                            _searchController.clear();
+                            setState(() => _query = '');
+                          },
+                        ),
+                        const SizedBox(height: 20),
+                        ..._peopleSection(query),
+                      ],
+                    );
+                  }
                   return ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 104),
                     children: [
-                      _SearchField(
-                        controller: _searchController,
-                        query: _query,
-                        onChanged: (value) =>
-                            setState(() => _query = value.trim()),
-                        onClear: () {
-                          _searchController.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
-                      const SizedBox(height: 20),
-                      ..._peopleSection(query),
-                    ],
-                  );
-                }
-                return ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 104),
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: () => _scanReceipt(),
-                            icon: const Icon(Icons.document_scanner_outlined),
-                            label: const Text('Scan receipt'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _scanReceipt(forLater: true),
-                            icon: const Icon(Icons.photo_camera_outlined),
-                            label: const Text('Snap for later'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: TextButton.icon(
-                        onPressed: () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  ManualEntryScreen(repository: _repository),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: () => _scanReceipt(),
+                              icon: const Icon(Icons.document_scanner_outlined),
+                              label: const Text('Scan receipt'),
                             ),
-                          );
-                          await _loadPeople();
-                        },
-                        icon: const Icon(Icons.edit_note_outlined),
-                        label: const Text('Manual expense (no receipt)'),
-                      ),
-                    ),
-                    if (_inboxCount > 0) ...[
-                      const SizedBox(height: 12),
-                      AppSectionCard(
-                        onTap: _openInbox,
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.receipt_long_outlined,
-                              color: AppPalette.orange,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => _scanReceipt(forLater: true),
+                              icon: const Icon(Icons.photo_camera_outlined),
+                              label: const Text('Snap for later'),
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                '$_inboxCount receipt${_inboxCount == 1 ? '' : 's'} waiting to split',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: TextButton.icon(
+                          onPressed: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    ManualEntryScreen(repository: _repository),
+                              ),
+                            );
+                            await _loadPeople();
+                          },
+                          icon: const Icon(Icons.edit_note_outlined),
+                          label: const Text('Manual expense (no receipt)'),
+                        ),
+                      ),
+                      if (_inboxCount > 0) ...[
+                        const SizedBox(height: 12),
+                        AppSectionCard(
+                          onTap: _openInbox,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.receipt_long_outlined,
+                                color: AppPalette.orange,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  '$_inboxCount receipt${_inboxCount == 1 ? '' : 's'} waiting to split',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
-                            ),
-                            const Icon(Icons.chevron_right_rounded),
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _SummaryCard(
-                            title: 'Outstanding to you',
-                            value: 'RM ${totalOwed.toStringAsFixed(2)}',
-                            icon: Icons.account_balance_wallet_outlined,
-                            color: AppPalette.orange,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _SummaryCard(
-                            title: 'People owing you',
-                            value:
-                                (_peopleSnapshot?.people
-                                            .where((p) => p.totalOwed > 0)
-                                            .length ??
-                                        0)
-                                    .toString(),
-                            icon: Icons.people_outline,
-                            color: AppPalette.green,
+                              const Icon(Icons.chevron_right_rounded),
+                            ],
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 24),
-                    ..._peopleSection('', limit: 3),
-                    ..._recentExpensesSection(),
-                  ],
-                );
-              },
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _SummaryCard(
+                              title: 'Outstanding to you',
+                              value: 'RM ${totalOwed.toStringAsFixed(2)}',
+                              icon: Icons.account_balance_wallet_outlined,
+                              color: AppPalette.orange,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _SummaryCard(
+                              title: 'People owing you',
+                              value:
+                                  (_peopleSnapshot?.people
+                                              .where((p) => p.totalOwed > 0)
+                                              .length ??
+                                          0)
+                                      .toString(),
+                              icon: Icons.people_outline,
+                              color: AppPalette.green,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+                      ..._peopleSection('', limit: 3),
+                      ..._recentExpensesSection(),
+                    ],
+                  );
+                },
+              ),
             ),
     );
   }
@@ -544,26 +579,43 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
   Widget _navItem(int index, IconData icon, String label) {
     final selected = _tab == index;
     return Expanded(
-      child: InkWell(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: '$label tab',
+        excludeSemantics: true,
         onTap: () => setState(() => _tab = index),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                color: selected ? AppPalette.blue : AppPalette.secondaryLabel,
+        child: InkWell(
+          onTap: () => setState(() => _tab = index),
+          child: ConstrainedBox(
+            // 48 dp is the smallest comfortable touch target.
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    color: selected
+                        ? AppPalette.blue
+                        : AppPalette.secondaryLabel,
+                  ),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: selected
+                          ? AppPalette.blue
+                          : AppPalette.secondaryLabel,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: selected ? AppPalette.blue : AppPalette.secondaryLabel,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -576,6 +628,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     String query,
   ) {
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 104),
       children: [
         SegmentedButton<bool>(
@@ -640,7 +693,11 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
 
   List<Widget> _allExpensesSection(String query) {
     final snapshot = _peopleSnapshot;
-    if (snapshot == null) return const [AppLoadingList(itemCount: 4)];
+    if (snapshot == null) {
+      return _peopleError != null
+          ? _peopleErrorState()
+          : const [AppLoadingList(itemCount: 4)];
+    }
     final expenses = snapshot.recentExpenses
         .where(
           (e) =>
@@ -694,7 +751,9 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
 
   List<Widget> _peopleSection(String query, {int? limit}) {
     final snapshot = _peopleSnapshot;
-    if (snapshot == null) return const [];
+    if (snapshot == null) {
+      return _peopleError != null ? _peopleErrorState() : const [];
+    }
     final people = snapshot.people
         .where((person) => person.name.toLowerCase().contains(query))
         .toList();
@@ -723,7 +782,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
       ),
       const SizedBox(height: 12),
       if (owing.isEmpty)
-        const AppSectionCard(
+        AppSectionCard(
           child: Row(
             children: [
               Icon(Icons.check_circle, color: AppPalette.green),
@@ -762,7 +821,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
                 ),
                 trailing: Text(
                   'RM ${person.totalOwed.toStringAsFixed(2)}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppPalette.orange,
                     fontWeight: FontWeight.w700,
                     fontSize: 15,
@@ -778,10 +837,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
           children: [
             for (final person in people.where((p) => p.totalOwed <= 0))
               ListTile(
-                leading: const Icon(
-                  Icons.check_circle,
-                  color: AppPalette.green,
-                ),
+                leading: Icon(Icons.check_circle, color: AppPalette.green),
                 title: Text(person.name),
                 subtitle: Text(person.circleNames.join(' · ')),
                 onTap: () => _openPerson(person),
@@ -1070,17 +1126,20 @@ class _GroupCard extends StatelessWidget {
                   ),
                 ),
                 PopupMenuButton<String>(
-                  tooltip: 'Group actions',
+                  tooltip: 'Circle actions',
                   onSelected: (value) {
                     if (value == 'rename') onRename();
                     if (value == 'delete') onDelete();
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'rename', child: Text('Rename group')),
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'rename',
+                      child: Text('Rename circle'),
+                    ),
                     PopupMenuItem(
                       value: 'delete',
                       child: Text(
-                        'Delete group',
+                        'Delete circle',
                         style: TextStyle(color: AppPalette.red),
                       ),
                     ),
@@ -1107,11 +1166,11 @@ class _EmptyGroupsState extends StatelessWidget {
       icon: searching
           ? Icons.search_off_outlined
           : Icons.account_balance_wallet_outlined,
-      title: searching ? 'No matching groups' : 'No groups yet',
+      title: searching ? 'No matching circles' : 'No circles yet',
       message: searching
           ? 'Try a different name or clear your search.'
-          : 'Create your first group to start tracking expenses.',
-      actionLabel: searching ? null : 'Create first group',
+          : 'Create your first circle to start tracking expenses.',
+      actionLabel: searching ? null : 'Create first circle',
       onAction: searching ? null : onCreate,
     );
   }

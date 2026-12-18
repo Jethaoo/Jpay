@@ -66,11 +66,17 @@ class SupabaseJpayApp extends StatelessWidget {
       builder: (context, mode, _) {
         final platformDark =
             MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+        final wasDark = AppPalette.darkMode;
         AppPalette.darkMode = switch (mode) {
           ThemeMode.dark => true,
           ThemeMode.light => false,
           ThemeMode.system => platformDark,
         };
+        if (wasDark != AppPalette.darkMode) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => rebuildAllForPalette(),
+          );
+        }
         return MaterialApp(
           title: 'Jpay',
           debugShowCheckedModeBanner: false,
@@ -338,7 +344,7 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
                                 liveRegion: true,
                                 child: Text(
                                   _formError!,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: AppPalette.red,
                                     fontSize: 13,
                                   ),
@@ -379,7 +385,7 @@ class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
                       Text(
-                        'Your Jpay account signs in securely through Cloudflare.',
+                        'Your Jpay account signs in securely.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: AppPalette.tertiaryLabel,
@@ -553,7 +559,7 @@ class _SetPasswordSheetState extends State<SetPasswordSheet> {
                   liveRegion: true,
                   child: Text(
                     _errorText!,
-                    style: const TextStyle(color: AppPalette.red, fontSize: 13),
+                    style: TextStyle(color: AppPalette.red, fontSize: 13),
                   ),
                 ),
               ],

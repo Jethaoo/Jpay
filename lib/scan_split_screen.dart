@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -55,6 +56,7 @@ Future<void> startScanSplit(
   required JpayRepository repository,
   required ReceiptInbox inbox,
   bool forLater = false,
+  String? groupId,
 }) async {
   final source = await showModalBottomSheet<ImageSource>(
     context: context,
@@ -81,7 +83,12 @@ Future<void> startScanSplit(
   final picked = await ImagePicker().pickImage(source: source);
   if (picked == null || !context.mounted) return;
   final mimeType = picked.mimeType ?? _mimeFromPath(picked.path);
-  final draft = await inbox.add(sourcePath: picked.path, mimeType: mimeType);
+  var draft = await inbox.add(sourcePath: picked.path, mimeType: mimeType);
+  if (groupId != null) {
+    // Started from a circle's page: split it in that circle.
+    draft = draft.copyWith(groupId: groupId);
+    await inbox.save(draft);
+  }
   if (!context.mounted) return;
   if (forLater) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -138,6 +145,12 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
       body: FutureBuilder<List<ReceiptDraft>>(
         future: _drafts,
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return AppErrorState(
+              message: 'Could not open your receipt inbox.',
+              onRetry: _reload,
+            );
+          }
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
@@ -197,6 +210,31 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
                     tooltip: 'Delete draft',
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () async {
+                      // The inbox holds the only copy of this photo.
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('Delete this receipt?'),
+                          content: const Text(
+                            'The photo is removed from this phone. '
+                            'This cannot be undone.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context, false),
+                              child: const Text('Keep'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(context, true),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppPalette.red,
+                              ),
+                              child: const Text('Delete'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirmed != true) return;
                       await widget.inbox.delete(draft);
                       _reload();
                     },
@@ -282,6 +320,11 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
   final String _newExpenseId = const Uuid().v4();
   final String _newAttachmentId = const Uuid().v4();
 
+  /// Seconds spent reading the receipt, shown so a 15–45 s cloud scan
+  /// does not look like a hang.
+  int _scanSeconds = 0;
+  Timer? _scanTimer;
+
   /// Snapshot of the split once loaded; back compares against it.
   String? _baseline;
   bool _leaving = false;
@@ -323,6 +366,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
 
   @override
   void dispose() {
+    _scanTimer?.cancel();
     _merchantController.dispose();
     _totalController.dispose();
     for (final controller in _customControllers.values) {
@@ -331,15 +375,32 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  /// [skipScan]: split without reading the photo; amounts are typed in.
+  Future<void> _load({bool skipScan = false}) async {
     try {
-      var extraction = widget.draft.extraction;
+      var extraction =
+          widget.draft.extraction ??
+          (skipScan
+              ? const ReceiptExtraction(rawText: '', script: 'manual')
+              : null);
       if (extraction == null) {
-        setState(() => _scanning = true);
+        setState(() {
+          _scanning = true;
+          _scanSeconds = 0;
+        });
+        _scanTimer?.cancel();
+        _scanTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (mounted) setState(() => _scanSeconds++);
+        });
         final image = await widget.inbox.imageFile(widget.draft);
-        extraction = await (widget.scanner ?? ReceiptScanner.shared).scan(
-          image.path,
-        );
+        try {
+          extraction = await (widget.scanner ?? ReceiptScanner.shared).scan(
+            image.path,
+          );
+        } finally {
+          _scanTimer?.cancel();
+        }
+        // Saved even if the user already left with "Split later".
         await widget.inbox.save(widget.draft.copyWith(extraction: extraction));
       }
       final groups = await widget.repository.watchGroups().first;
@@ -455,7 +516,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
   }
 
   String? get _saveBlocker {
-    if (_groupId == null) return 'Pick a group first';
+    if (_groupId == null) return 'Pick a circle first';
     if (_totalCents <= 0) return 'Enter the receipt total';
     final result = _result;
     if (_mode == SplitMode.items && result.unassignedItemIndexes.isNotEmpty) {
@@ -892,6 +953,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
+              inputFormatters: [MoneyInputFormatter()],
               decoration: const InputDecoration(labelText: 'Amount (RM)'),
             ),
           ],
@@ -971,20 +1033,49 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
     child: _buildScreen(context),
   );
 
+  void _retry({bool skipScan = false}) {
+    setState(() {
+      _error = null;
+      _loading = true;
+    });
+    _load(skipScan: skipScan);
+  }
+
   Widget _buildScreen(BuildContext context) {
-    if (_loading || _scanning) {
+    if (_scanning) {
       return Scaffold(
         appBar: AppBar(title: const Text('Scan & split')),
         body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(height: 16),
-              Text(_scanning ? 'Reading your receipt…' : 'Loading…'),
-            ],
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                Text('Reading your receipt… $_scanSeconds s'),
+                const SizedBox(height: 8),
+                Text(
+                  'This usually takes 15–45 seconds. The photo is already '
+                  'in your receipt inbox, so you can leave and split later.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppPalette.secondaryLabel),
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Split later'),
+                ),
+              ],
+            ),
           ),
         ),
+      );
+    }
+    if (_loading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Scan & split')),
+        body: const Center(child: CircularProgressIndicator()),
       );
     }
     if (_error != null || _extraction == null) {
@@ -992,10 +1083,17 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
         appBar: AppBar(title: const Text('Scan & split')),
         body: AppEmptyState(
           icon: Icons.receipt_long_outlined,
-          title: 'Could not scan this receipt',
-          message: _error ?? 'The receipt is safe in your inbox.',
-          actionLabel: 'Back to inbox',
-          onAction: () => Navigator.pop(context),
+          title: 'Could not read this receipt',
+          message:
+              '${_error ?? 'Something went wrong.'} '
+              'The photo is safe in your receipt inbox.',
+          actionLabel: 'Try again',
+          actionIcon: Icons.refresh_rounded,
+          onAction: _retry,
+          secondaryActionLabel: widget.draft.extraction == null
+              ? 'Split without scan'
+              : null,
+          onSecondaryAction: () => _retry(skipScan: true),
         ),
       );
     }
@@ -1062,6 +1160,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
+                        inputFormatters: [MoneyInputFormatter()],
                         decoration: const InputDecoration(
                           labelText: 'Total (RM)',
                         ),
@@ -1146,11 +1245,11 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
 
   Widget _groupPicker() {
     if (_groups.isEmpty) {
-      return const _Banner(
+      return _Banner(
         icon: Icons.group_outlined,
         color: AppPalette.orange,
         text:
-            'Create a group on the home screen first, then come back — '
+            'Create a circle on the Circles tab first, then come back — '
             'this receipt stays in your inbox.',
       );
     }
@@ -1159,7 +1258,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
         children: [
           const Icon(Icons.group_outlined, size: 20),
           const SizedBox(width: 12),
-          const Text('Group'),
+          const Text('Circle'),
           const SizedBox(width: 16),
           Expanded(
             child: DropdownButton<String>(
@@ -1358,7 +1457,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
                 ],
               ),
             ] else if (unassigned)
-              const Text(
+              Text(
                 'Not assigned yet',
                 style: TextStyle(color: AppPalette.red, fontSize: 12),
               )
@@ -1390,8 +1489,9 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Default density keeps the 48 dp touch target.
           IconButton(
-            visualDensity: VisualDensity.compact,
+            tooltip: 'One less for ${_nameOf(participantId)}',
             icon: const Icon(Icons.remove, size: 16),
             onPressed: units > 0
                 ? () => _changeUnits(itemIndex, participantId, -1)
@@ -1399,7 +1499,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
           ),
           Text('${_nameOf(participantId)} ×${_qtyLabel(units)}'),
           IconButton(
-            visualDensity: VisualDensity.compact,
+            tooltip: 'One more for ${_nameOf(participantId)}',
             icon: const Icon(Icons.add, size: 16),
             onPressed: _unitsAssigned(itemIndex) < _items[itemIndex].quantity!
                 ? () => _changeUnits(itemIndex, participantId, 1)
@@ -1454,6 +1554,7 @@ class _ScanSplitScreenState extends State<ScanSplitScreen> {
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
+                      inputFormatters: [MoneyInputFormatter()],
                       decoration: const InputDecoration(
                         labelText: 'RM',
                         isDense: true,

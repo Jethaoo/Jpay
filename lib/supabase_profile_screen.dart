@@ -157,7 +157,7 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        icon: const Icon(Icons.logout_rounded, color: AppPalette.red),
+        icon: Icon(Icons.logout_rounded, color: AppPalette.red),
         title: const Text('Log out of Jpay?'),
         content: const Text(
           'Your saved account data will remain available after you sign in '
@@ -278,7 +278,7 @@ class _SupabaseProfileScreenState extends State<SupabaseProfileScreen> {
                           child: Text(
                             _photoError!,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppPalette.orange,
                               fontSize: 12,
                             ),

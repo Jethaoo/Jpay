@@ -3,6 +3,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+/// Screens read [AppPalette] directly rather than through [Theme], so a
+/// widget that does not depend on the theme (for example a const card)
+/// would keep the old colours after Light/Dark changes. This rebuilds
+/// every widget once so they all pick up the new palette.
+void rebuildAllForPalette() {
+  void visit(Element element) {
+    element.markNeedsBuild();
+    element.visitChildren(visit);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildren(visit);
+}
+
 abstract final class AppPalette {
   /// Set by the app shell from the active brightness before build.
   static bool darkMode = true;
@@ -21,12 +34,18 @@ abstract final class AppPalette {
   static const blue = Color(0xFF0A84FF);
   static Color get blueContainer =>
       darkMode ? const Color(0xFF0A3D6D) : const Color(0xFFD6EBFF);
-  static const cyan = Color(0xFF64D2FF);
-  static const green = Color(0xFF30D158);
+  // Status colours: the dark-mode values are too light on a white
+  // background (about 2:1), so light mode uses deeper versions.
+  static Color get cyan =>
+      darkMode ? const Color(0xFF64D2FF) : const Color(0xFF0071A4);
+  static Color get green =>
+      darkMode ? const Color(0xFF30D158) : const Color(0xFF248A3D);
   static Color get greenContainer =>
       darkMode ? const Color(0xFF123D24) : const Color(0xFFD8F5DF);
-  static const orange = Color(0xFFFF9F0A);
-  static const red = Color(0xFFFF453A);
+  static Color get orange =>
+      darkMode ? const Color(0xFFFF9F0A) : const Color(0xFFC93400);
+  static Color get red =>
+      darkMode ? const Color(0xFFFF453A) : const Color(0xFFD70015);
   static Color get redContainer =>
       darkMode ? const Color(0xFF4A1715) : const Color(0xFFFFE3E0);
 

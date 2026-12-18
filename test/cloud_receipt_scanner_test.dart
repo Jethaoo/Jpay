@@ -201,8 +201,9 @@ void main() {
       final result = await scanner.scan('receipt.jpg');
 
       expect(result.total, 4.24);
-      expect(result.issues.single, contains('HTTP 502'));
-      expect(result.issues.single, contains('on-device scan'));
+      // Plain words for people; the HTTP status goes to the debug log.
+      expect(result.issues.single, contains('your phone read this receipt'));
+      expect(result.issues.single, isNot(contains('HTTP')));
     });
 
     test('scans on device only when the cloud is not configured', () async {

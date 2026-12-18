@@ -17,7 +17,14 @@ String _rm(int cents) => 'RM ${(cents / 100).toStringAsFixed(2)}';
 class ManualEntryScreen extends StatefulWidget {
   final JpayRepository repository;
 
-  const ManualEntryScreen({super.key, required this.repository});
+  /// Circle to start in, e.g. when opened from that circle's page.
+  final String? initialGroupId;
+
+  const ManualEntryScreen({
+    super.key,
+    required this.repository,
+    this.initialGroupId,
+  });
 
   @override
   State<ManualEntryScreen> createState() => _ManualEntryScreenState();
@@ -107,7 +114,12 @@ class _ManualEntryScreenState extends State<ManualEntryScreen> {
         _categories = categories.where((c) => c.isActive).toList();
         _loading = false;
       });
-      if (groups.isNotEmpty) await _selectGroup(groups.first.id);
+      if (groups.isNotEmpty) {
+        final start = groups.any((g) => g.id == widget.initialGroupId)
+            ? widget.initialGroupId!
+            : groups.first.id;
+        await _selectGroup(start);
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _loading = false);
@@ -133,6 +145,55 @@ class _ManualEntryScreenState extends State<ManualEntryScreen> {
         )
         ..addAll(friends.map((friend) => friend.id));
     });
+  }
+
+  /// Adds someone to the chosen circle without leaving this screen.
+  Future<void> _addFriend() async {
+    final groupId = _groupId;
+    if (groupId == null) return;
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Add friend'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(hintText: 'Name'),
+          onSubmitted: (value) => Navigator.pop(context, value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    // Not disposed here: the dialog still reads it while animating closed.
+    if (name == null || name.isEmpty || !mounted) return;
+    try {
+      final friend = await widget.repository.addFriend(groupId, name);
+      if (!mounted || _groupId != groupId) return;
+      setState(() {
+        _friends = [..._friends, friend];
+        _participantIds.add(friend.id);
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            networkAwareErrorMessage(error, action: 'add this friend'),
+          ),
+        ),
+      );
+    }
   }
 
   List<String> get _orderedParticipantIds => [
@@ -278,6 +339,7 @@ class _ManualEntryScreenState extends State<ManualEntryScreen> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
+                        inputFormatters: [MoneyInputFormatter()],
                         decoration: const InputDecoration(
                           labelText: 'Amount (RM)',
                         ),
@@ -334,7 +396,7 @@ class _ManualEntryScreenState extends State<ManualEntryScreen> {
           if (_groups.isEmpty)
             const AppSectionCard(
               child: Text(
-                'Create a circle on the home screen first, then add '
+                'Create a circle on the Circles tab first, then add '
                 'friends to it.',
               ),
             )
@@ -381,6 +443,11 @@ class _ManualEntryScreenState extends State<ManualEntryScreen> {
                       _participantChip(_meId, 'Me'),
                       for (final friend in _friends)
                         _participantChip(friend.id, friend.name),
+                      ActionChip(
+                        avatar: const Icon(Icons.person_add_alt_outlined),
+                        label: const Text('Add friend'),
+                        onPressed: _addFriend,
+                      ),
                     ],
                   ),
                 ],
@@ -418,6 +485,7 @@ class _ManualEntryScreenState extends State<ManualEntryScreen> {
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
                                   ),
+                              inputFormatters: [MoneyInputFormatter()],
                               decoration: const InputDecoration(
                                 labelText: 'RM',
                                 isDense: true,

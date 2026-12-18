@@ -112,7 +112,13 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
             children: [
               TextField(
                 controller: titleController,
-                decoration: const InputDecoration(labelText: 'Title'),
+                decoration: InputDecoration(
+                  labelText: 'Title',
+                  errorText: titleController.text.trim().isEmpty
+                      ? 'Enter a title'
+                      : null,
+                ),
+                onChanged: (_) => setDialogState(() {}),
               ),
               TextField(
                 controller: merchantController,
@@ -140,7 +146,10 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, true),
+              // An empty title would save an expense with no name.
+              onPressed: titleController.text.trim().isEmpty
+                  ? null
+                  : () => Navigator.pop(context, true),
               child: const Text('Save'),
             ),
           ],

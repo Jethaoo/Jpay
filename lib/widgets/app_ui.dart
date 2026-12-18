@@ -1,6 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_theme.dart';
+
+/// Money typed by hand: up to 7 digits and 2 decimals. A comma, which
+/// many phone keyboards show for decimals, is read as the decimal point,
+/// and minus signs are refused, so "12,50" means RM 12.50.
+class MoneyInputFormatter extends TextInputFormatter {
+  static final _valid = RegExp(r'^\d{0,7}(\.\d{0,2})?$');
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text.replaceAll(',', '.');
+    if (!_valid.hasMatch(text)) return oldValue;
+    // Same length as typed, so the cursor position still fits.
+    return newValue.copyWith(text: text);
+  }
+}
 
 /// Day/month/year in the phone's time zone. Dates come back from the
 /// server in UTC, so 18/12 in Malaysia arrives as 17/12 16:00Z.
@@ -153,6 +172,9 @@ class AppEmptyState extends StatelessWidget {
   final String message;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final IconData actionIcon;
+  final String? secondaryActionLabel;
+  final VoidCallback? onSecondaryAction;
 
   const AppEmptyState({
     super.key,
@@ -161,6 +183,9 @@ class AppEmptyState extends StatelessWidget {
     required this.message,
     this.actionLabel,
     this.onAction,
+    this.actionIcon = Icons.add_rounded,
+    this.secondaryActionLabel,
+    this.onSecondaryAction,
   });
 
   @override
@@ -202,8 +227,15 @@ class AppEmptyState extends StatelessWidget {
               const SizedBox(height: AppSpacing.lg),
               FilledButton.icon(
                 onPressed: onAction,
-                icon: const Icon(Icons.add_rounded),
+                icon: Icon(actionIcon),
                 label: Text(actionLabel!),
+              ),
+            ],
+            if (secondaryActionLabel != null && onSecondaryAction != null) ...[
+              const SizedBox(height: AppSpacing.xs),
+              TextButton(
+                onPressed: onSecondaryAction,
+                child: Text(secondaryActionLabel!),
               ),
             ],
           ],
@@ -227,11 +259,7 @@ class AppErrorState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.cloud_off_outlined,
-              size: 44,
-              color: AppPalette.orange,
-            ),
+            Icon(Icons.cloud_off_outlined, size: 44, color: AppPalette.orange),
             const SizedBox(height: AppSpacing.md),
             Text(message, textAlign: TextAlign.center),
             if (onRetry != null) ...[

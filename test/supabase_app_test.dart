@@ -76,7 +76,7 @@ class _FakeAuthService implements JpayAuthService {
 }
 
 void main() {
-  testWidgets('login screen shows Cloudflare sign-in and setup code entry', (
+  testWidgets('login screen shows sign-in and setup code entry', (
     tester,
   ) async {
     final auth = _FakeAuthService();
@@ -93,7 +93,8 @@ void main() {
     expect(find.widgetWithText(TextField, 'Password'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Log In'), findsOneWidget);
     expect(find.text('Have a setup code?'), findsOneWidget);
-    expect(find.textContaining('Cloudflare'), findsOneWidget);
+    expect(find.text('Your Jpay account signs in securely.'), findsOneWidget);
+    expect(find.textContaining('Cloudflare'), findsNothing);
   });
 
   testWidgets('setup code sheet sets a password and signs in', (tester) async {

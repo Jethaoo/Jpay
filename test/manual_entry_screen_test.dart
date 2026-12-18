@@ -69,4 +69,37 @@ void main() {
     expect(expense.receiptTotal, 90);
     expect(expense.shares.map((s) => s.baseAmount), [30, 30]);
   });
+
+  testWidgets('back after typing asks before discarding', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.push<Object?>(
+              context,
+              MaterialPageRoute(
+                builder: (_) =>
+                    ManualEntryScreen(repository: _FakeRepository()),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Title'),
+      'Movie tickets',
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Discard this expense?'), findsOneWidget);
+
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(find.text('Manual expense'), findsNothing);
+  });
 }

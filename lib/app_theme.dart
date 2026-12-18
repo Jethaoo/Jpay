@@ -62,34 +62,51 @@ abstract final class AppMotion {
 }
 
 abstract final class AppTheme {
-  static ColorScheme get _scheme => ColorScheme.dark(
-    primary: AppPalette.blue,
-    onPrimary: AppPalette.label,
-    primaryContainer: AppPalette.blueContainer,
-    onPrimaryContainer: Color(0xFFD9ECFF),
-    secondary: AppPalette.cyan,
-    onSecondary: AppPalette.label,
-    secondaryContainer: Color(0xFF153F4C),
-    onSecondaryContainer: Color(0xFFD7F5FF),
-    tertiary: AppPalette.green,
-    onTertiary: AppPalette.background,
-    tertiaryContainer: AppPalette.greenContainer,
-    onTertiaryContainer: Color(0xFFC8F7D4),
-    error: AppPalette.red,
-    onError: AppPalette.label,
-    errorContainer: AppPalette.redContainer,
-    onErrorContainer: Color(0xFFFFDAD7),
-    surface: AppPalette.surface,
-    onSurface: AppPalette.label,
-    onSurfaceVariant: AppPalette.secondaryLabel,
-    outline: AppPalette.surfaceMuted,
-    outlineVariant: AppPalette.separator,
-    shadow: AppPalette.background,
-    scrim: AppPalette.background,
-    inverseSurface: AppPalette.label,
-    onInverseSurface: AppPalette.background,
-    inversePrimary: Color(0xFF0066CC),
-  );
+  /// Flutter asserts that a theme's brightness matches its colour scheme,
+  /// so the light theme needs a light scheme, with container text colours
+  /// that read on light containers.
+  static ColorScheme _scheme(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    return ColorScheme(
+      brightness: brightness,
+      primary: AppPalette.blue,
+      onPrimary: const Color(0xFFFFFFFF),
+      primaryContainer: AppPalette.blueContainer,
+      onPrimaryContainer: dark
+          ? const Color(0xFFD9ECFF)
+          : const Color(0xFF003A70),
+      secondary: AppPalette.cyan,
+      onSecondary: AppPalette.label,
+      secondaryContainer: dark
+          ? const Color(0xFF153F4C)
+          : const Color(0xFFD3F1FB),
+      onSecondaryContainer: dark
+          ? const Color(0xFFD7F5FF)
+          : const Color(0xFF003544),
+      tertiary: AppPalette.green,
+      onTertiary: AppPalette.background,
+      tertiaryContainer: AppPalette.greenContainer,
+      onTertiaryContainer: dark
+          ? const Color(0xFFC8F7D4)
+          : const Color(0xFF0B3D1E),
+      error: AppPalette.red,
+      onError: const Color(0xFFFFFFFF),
+      errorContainer: AppPalette.redContainer,
+      onErrorContainer: dark
+          ? const Color(0xFFFFDAD7)
+          : const Color(0xFF5C0F0B),
+      surface: AppPalette.surface,
+      onSurface: AppPalette.label,
+      onSurfaceVariant: AppPalette.secondaryLabel,
+      outline: AppPalette.surfaceMuted,
+      outlineVariant: AppPalette.separator,
+      shadow: AppPalette.background,
+      scrim: AppPalette.background,
+      inverseSurface: AppPalette.label,
+      onInverseSurface: AppPalette.background,
+      inversePrimary: dark ? const Color(0xFF0066CC) : const Color(0xFF7CC0FF),
+    );
+  }
 
   static ThemeData get dark => _buildTheme(Brightness.dark);
   static ThemeData get light => _buildTheme(Brightness.light);
@@ -110,7 +127,7 @@ abstract final class AppTheme {
     return ThemeData(
       brightness: brightness,
       useMaterial3: true,
-      colorScheme: _scheme,
+      colorScheme: _scheme(brightness),
       scaffoldBackgroundColor: AppPalette.background,
       canvasColor: AppPalette.background,
       cardColor: AppPalette.surface,

@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' show ClientException;
 
 import 'app_theme.dart';
+import 'backend/d1_jpay_repository.dart' show JpayApiException;
 
 abstract final class NetworkStatus {
   static final ValueNotifier<bool> isOffline = ValueNotifier(false);
@@ -35,6 +37,18 @@ String networkAwareErrorMessage(Object error, {required String action}) {
 
   if (isNetworkFailure) {
     return "You're offline. Connect to the internet to $action.";
+  }
+  if (error is TimeoutException || error is ClientException) {
+    return "Couldn't reach Jpay to $action. Check your connection and "
+        'try again.';
+  }
+  if (error is JpayApiException) {
+    if (error.status == 401) return 'Please sign in again to $action.';
+    // The Worker writes 4xx messages for people (e.g. a conflict that
+    // needs a reload); "try again" alone would never succeed.
+    if (error.status >= 400 && error.status < 500) {
+      return 'Unable to $action. ${error.message}';
+    }
   }
   return "Unable to $action. Please try again.";
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -61,6 +62,24 @@ class _FakeRepository extends Fake implements JpayRepository {
   @override
   Future<void> updateExpense(String expenseId, ExpenseDraft expense) async {
     updatedExpense = expense;
+  }
+}
+
+/// The first create times out after the server may have stored it.
+class _TimeoutOnceRepository extends _FakeRepository {
+  final createdIds = <String>[];
+  final deletedProofs = <String>[];
+
+  @override
+  Future<String> createExpense(String groupId, ExpenseDraft expense) async {
+    createdIds.add(expense.id!);
+    if (createdIds.length == 1) throw TimeoutException('no reply');
+    return super.createExpense(groupId, expense);
+  }
+
+  @override
+  Future<void> deleteExpenseProofs(List<String> paths) async {
+    deletedProofs.addAll(paths);
   }
 }
 
@@ -152,21 +171,25 @@ void main() {
     final inbox = ReceiptInbox(directory: () async => tempDir);
     final source = File('${tempDir.path}/receipt.jpg');
     source.writeAsBytesSync([1, 2, 3]);
-    final draft = await tester.runAsync(() => inbox.add(
-      sourcePath: source.path,
-      extraction: const ReceiptExtraction(
-        rawText: 'TOTAL 26.50',
-        merchant: 'Mamak',
-        total: 26.50,
-        tax: 1.50,
-        items: [
-          ReceiptItem(description: 'Nasi Lemak', amount: 12),
-          ReceiptItem(description: 'Teh Ais', amount: 4),
-          ReceiptItem(description: 'Satay', amount: 9),
-        ],
-        script: 'cloud',
-      ),
-    )) as ReceiptDraft;
+    final draft =
+        await tester.runAsync(
+              () => inbox.add(
+                sourcePath: source.path,
+                extraction: const ReceiptExtraction(
+                  rawText: 'TOTAL 26.50',
+                  merchant: 'Mamak',
+                  total: 26.50,
+                  tax: 1.50,
+                  items: [
+                    ReceiptItem(description: 'Nasi Lemak', amount: 12),
+                    ReceiptItem(description: 'Teh Ais', amount: 4),
+                    ReceiptItem(description: 'Satay', amount: 9),
+                  ],
+                  script: 'cloud',
+                ),
+              ),
+            )
+            as ReceiptDraft;
     final repository = _FakeRepository();
 
     tester.view.physicalSize = const Size(1200, 2600);
@@ -323,5 +346,132 @@ void main() {
     );
 
     expect(repository.updatedExpense!.shares.single.baseAmount, 20);
+  });
+
+  testWidgets('saving again after a timeout reuses the expense id', (
+    tester,
+  ) async {
+    final tempDir = Directory.systemTemp.createTempSync('scan_split_retry');
+    addTearDown(() {
+      // Windows can still hold the photo open for a moment after saving.
+      try {
+        tempDir.deleteSync(recursive: true);
+      } on FileSystemException catch (_) {}
+    });
+    final inbox = ReceiptInbox(directory: () async => tempDir);
+    final source = File('${tempDir.path}/receipt.jpg')
+      ..writeAsBytesSync([1, 2, 3]);
+    final draft =
+        await tester.runAsync(
+              () => inbox.add(
+                sourcePath: source.path,
+                extraction: const ReceiptExtraction(
+                  rawText: '',
+                  merchant: 'Mamak',
+                  total: 20,
+                  script: 'cloud',
+                ),
+              ),
+            )
+            as ReceiptDraft;
+    final repository = _TimeoutOnceRepository();
+    tester.view.physicalSize = const Size(1200, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: ScanSplitScreen(
+          repository: repository,
+          inbox: inbox,
+          draft: draft,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await tester.ensureVisible(find.text('Save split'));
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Save split'));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+    }
+
+    expect(repository.createdIds, hasLength(2));
+    expect(repository.createdIds.toSet(), hasLength(1));
+    // The timed-out try may have been stored, so its photo is kept.
+    expect(repository.deletedProofs, isEmpty);
+  });
+
+  testWidgets('back with unsaved split changes asks first', (tester) async {
+    final tempDir = Directory.systemTemp.createTempSync('scan_split_back');
+    addTearDown(() => tempDir.deleteSync(recursive: true));
+    tester.view.physicalSize = const Size(1200, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.push<Object?>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ScanSplitScreen(
+                  repository: _FakeRepository(),
+                  inbox: ReceiptInbox(directory: () async => tempDir),
+                  draft: ReceiptDraft(
+                    id: 'edit-expense-1',
+                    createdAt: DateTime(2026, 12, 18),
+                    imageFileName: '',
+                    extraction: const ReceiptExtraction(
+                      rawText: '',
+                      merchant: 'Mamak',
+                      total: 30,
+                      script: 'cloud',
+                    ),
+                    groupId: 'group-1',
+                    mode: SplitMode.equal,
+                    participantIds: const ['me', 'friend-1'],
+                  ),
+                  editingExpense: _savedExpense(),
+                  existingShares: const [_ahmadShare],
+                ),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    // No changes: back leaves straight away.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Edit split'), findsNothing);
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Merchant'),
+      'Mamak Corner',
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Leave without saving?'), findsOneWidget);
+
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit split'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit split'), findsNothing);
   });
 }

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jpay/backend/d1_jpay_repository.dart';
 import 'package:jpay/network_status.dart';
 
 void main() {
@@ -48,5 +51,32 @@ void main() {
 
     expect(find.text("You're offline • Showing saved data"), findsOneWidget);
     expect(find.byIcon(Icons.wifi_off_rounded), findsOneWidget);
+  });
+
+  test('shows the server reason for a request the server refused', () {
+    expect(
+      networkAwareErrorMessage(
+        const JpayApiException(409, 'Reload this expense before editing.'),
+        action: 'edit this expense',
+      ),
+      'Unable to edit this expense. Reload this expense before editing.',
+    );
+    expect(
+      networkAwareErrorMessage(
+        const JpayApiException(503, 'Jpay data service unavailable.'),
+        action: 'edit this expense',
+      ),
+      'Unable to edit this expense. Please try again.',
+    );
+  });
+
+  test('a timeout reads as a connection problem', () {
+    expect(
+      networkAwareErrorMessage(
+        TimeoutException('no reply'),
+        action: 'save this split',
+      ),
+      contains('Check your connection'),
+    );
   });
 }

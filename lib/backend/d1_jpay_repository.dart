@@ -74,6 +74,14 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
     }
   }
 
+  /// After this phone saves something, every cached list may be out of
+  /// date: new readers wait for a fresh load instead of the cached copy.
+  void _invalidateQueries() {
+    for (final query in _queries.values.toList()) {
+      query.invalidate();
+    }
+  }
+
   void dispose() {
     _lifecycle.dispose();
     _poll?.cancel();
@@ -129,7 +137,12 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
     }
 
     final token = _auth.accessToken;
-    if (token == null) throw const JpayApiException(401, 'Please sign in.');
+    if (token == null) {
+      // The session expired on this phone. Treat it like a 401 from the
+      // Worker so the app returns to sign-in instead of failing every call.
+      await _auth.onUnauthorized();
+      throw const JpayApiException(401, 'Please sign in.');
+    }
     http.Response response;
     try {
       response = await send(token);
@@ -178,7 +191,7 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
     final result = _object(
       await _request(method, path, body: body, retryTransport: retry),
     );
-    _refreshQueries();
+    _invalidateQueries();
     return result;
   }
 
@@ -226,7 +239,6 @@ class D1JpayRepository implements JpayRepository, GroupScopedExpenseShares {
   @override
   Future<void> setCirclePhoto(String groupId, String? photoPath) async {
     await _write('PATCH', 'groups/$groupId', body: {'photoPath': photoPath});
-    _refreshQueries();
   }
 
   @override
@@ -439,7 +451,15 @@ class _LiveQuery<T> {
   final void Function() onIdle;
   late final Stream<List<T>> stream;
   final _listeners = <MultiStreamController<List<T>>>{};
+
+  /// Listeners that already have data; they keep it if a reload fails.
+  final _served = <MultiStreamController<List<T>>>{};
   List<T>? _latest;
+
+  /// Set by a write. While stale, new listeners get no cached copy, only
+  /// the result of a load that started after the write ([_generation]).
+  bool _stale = false;
+  int _generation = 0;
   Timer? _idle;
   bool _loading = false;
   bool _pending = false;
@@ -455,9 +475,13 @@ class _LiveQuery<T> {
       _idle?.cancel();
       _listeners.add(listener);
       final latest = _latest;
-      if (latest != null) listener.addSync(latest);
+      if (latest != null && !_stale) {
+        listener.addSync(latest);
+        _served.add(listener);
+      }
       listener.onCancel = () {
         _listeners.remove(listener);
+        _served.remove(listener);
         onActivity();
         if (!active && !_closed) {
           _idle = Timer(const Duration(seconds: 5), () {
@@ -474,6 +498,12 @@ class _LiveQuery<T> {
 
   bool get active => _listeners.isNotEmpty;
 
+  void invalidate() {
+    _stale = true;
+    _generation++;
+    refresh();
+  }
+
   void refresh() {
     if (_closed || !active) return;
     if (_loading) {
@@ -485,17 +515,26 @@ class _LiveQuery<T> {
 
   Future<void> _reload() async {
     _loading = true;
+    final generation = _generation;
     try {
       final value = await load();
       if (_closed) return;
       _latest = value;
+      if (generation == _generation) _stale = false;
       for (final listener in _listeners.toList()) {
-        if (_listeners.contains(listener)) listener.add(value);
+        if (!_listeners.contains(listener)) continue;
+        // A load from before the latest write only updates screens that
+        // already show data; new readers wait for the post-write load.
+        if (_stale && !_served.contains(listener)) continue;
+        listener.add(value);
+        _served.add(listener);
       }
     } catch (error, stack) {
-      if (_latest == null) {
+      // Screens that have data keep it; readers still waiting get the
+      // error, once the load reflects the latest write.
+      if (generation == _generation) {
         for (final listener in _listeners.toList()) {
-          listener.addError(error, stack);
+          if (!_served.contains(listener)) listener.addError(error, stack);
         }
       }
     } finally {
@@ -514,5 +553,6 @@ class _LiveQuery<T> {
       listener.close();
     }
     _listeners.clear();
+    _served.clear();
   }
 }

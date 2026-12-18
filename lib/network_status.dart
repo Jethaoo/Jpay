@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' show ClientException;
 
@@ -24,13 +23,8 @@ abstract final class NetworkStatus {
 
 String networkAwareErrorMessage(Object error, {required String action}) {
   final normalizedError = error.toString().toLowerCase();
-  final firebaseCode = error is FirebaseException
-      ? error.code.toLowerCase()
-      : '';
   final isNetworkFailure =
       NetworkStatus.isOffline.value ||
-      firebaseCode == 'unavailable' ||
-      firebaseCode == 'network-request-failed' ||
       normalizedError.contains('network is unreachable') ||
       normalizedError.contains('failed host lookup') ||
       normalizedError.contains('socketexception');

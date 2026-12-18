@@ -346,17 +346,23 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
     ),
   );
 
+  static String _owedLabel(double owed) =>
+      owed > 0 ? 'Owes RM ${owed.toStringAsFixed(2)} here' : 'Settled here';
+
   Widget _content(
     List<GroupFriendRecord> friends,
     List<ExpenseRecord> expenses,
     List<ExpenseShareRecord> shares,
   ) {
-    final owedByFriend = <String, double>{};
-    for (final share in shares.where((s) => !s.paid)) {
-      // Same name rule as Home, so both count the same people.
-      final key = normalizePersonName(share.friendName);
-      owedByFriend[key] = (owedByFriend[key] ?? 0) + share.amount;
-    }
+    // The same people maths as Home and People, scoped to this circle.
+    final owedByFriend = {
+      for (final person in buildPeople(
+        shares: shares,
+        expensesById: {for (final expense in expenses) expense.id: expense},
+        circleNameByGroupId: {_groupId: _name},
+      ))
+        person.key: person.totalOwed,
+    };
     final outstanding = owedByFriend.values.fold(0.0, (a, b) => a + b);
     final owingCount = owedByFriend.values.where((v) => v > 0).length;
 
@@ -483,11 +489,9 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
                     ),
                     title: Text(friends[i].name),
                     subtitle: Text(
-                      (owedByFriend[friends[i].name.trim().toLowerCase()] ??
-                                  0) >
-                              0
-                          ? 'Owes RM ${(owedByFriend[friends[i].name.trim().toLowerCase()]!).toStringAsFixed(2)} here'
-                          : 'Settled here',
+                      _owedLabel(
+                        owedByFriend[normalizePersonName(friends[i].name)] ?? 0,
+                      ),
                     ),
                     trailing: _openingName == friends[i].name
                         ? const SizedBox(

@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jpay/app_theme.dart';
 import 'package:jpay/backend/backend_models.dart';
 import 'package:jpay/backend/jpay_repository.dart';
-import 'package:jpay/supabase_home_screen.dart';
+import 'package:jpay/home_screen.dart';
 
 class _HomeRepository extends Fake implements JpayRepository {
   final deleteCompleter = Completer<void>();
@@ -47,7 +47,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
-        home: SupabaseHomeScreen(
+        home: HomeScreen(
           repository: repository,
           userEmail: 'tester@example.com',
         ),
@@ -90,7 +90,7 @@ void main() {
           ).copyWith(textScaler: const TextScaler.linear(1.3)),
           child: child!,
         ),
-        home: SupabaseHomeScreen(
+        home: HomeScreen(
           repository: repository,
           userEmail: 'tester@example.com',
         ),
@@ -113,7 +113,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
-        home: SupabaseHomeScreen(
+        home: HomeScreen(
           repository: _HomeRepository(),
           userEmail: 'tester@example.com',
         ),
@@ -137,7 +137,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
-        home: SupabaseHomeScreen(
+        home: HomeScreen(
           repository: _HomeRepository(),
           userEmail: 'tester@example.com',
         ),

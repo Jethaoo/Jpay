@@ -7,7 +7,7 @@ import 'backend/backend_config.dart';
 import 'backend/jpay_repository.dart';
 import 'network_status.dart';
 import 'services/jpay_auth_service.dart';
-import 'supabase_home_screen.dart';
+import 'home_screen.dart';
 import 'widgets/app_ui.dart';
 
 Future<void> runJpay() async {
@@ -21,7 +21,7 @@ Future<void> runJpay() async {
     );
     await authService.restoreSession();
     await ThemeController.load();
-    runApp(SupabaseJpayApp(authService: authService));
+    runApp(JpayApp(authService: authService));
   } catch (error) {
     runApp(_BackendStartupErrorApp(message: error.toString()));
   }
@@ -49,15 +49,11 @@ class _BackendStartupErrorApp extends StatelessWidget {
   }
 }
 
-class SupabaseJpayApp extends StatelessWidget {
+class JpayApp extends StatelessWidget {
   final JpayAuthService authService;
   final JpayRepository? repository;
 
-  const SupabaseJpayApp({
-    super.key,
-    required this.authService,
-    this.repository,
-  });
+  const JpayApp({super.key, required this.authService, this.repository});
 
   @override
   Widget build(BuildContext context) {
@@ -85,31 +81,24 @@ class SupabaseJpayApp extends StatelessWidget {
           themeMode: mode,
           builder: (context, child) =>
               ConnectivityBannerHost(child: child ?? const SizedBox.shrink()),
-          home: SupabaseAuthGate(
-            authService: authService,
-            repository: repository,
-          ),
+          home: AuthGate(authService: authService, repository: repository),
         );
       },
     );
   }
 }
 
-class SupabaseAuthGate extends StatefulWidget {
+class AuthGate extends StatefulWidget {
   final JpayAuthService authService;
   final JpayRepository? repository;
 
-  const SupabaseAuthGate({
-    super.key,
-    required this.authService,
-    this.repository,
-  });
+  const AuthGate({super.key, required this.authService, this.repository});
 
   @override
-  State<SupabaseAuthGate> createState() => _SupabaseAuthGateState();
+  State<AuthGate> createState() => _AuthGateState();
 }
 
-class _SupabaseAuthGateState extends State<SupabaseAuthGate> {
+class _AuthGateState extends State<AuthGate> {
   StreamSubscription<JpayAuthState>? _subscription;
   late bool _hasSession;
 
@@ -132,25 +121,25 @@ class _SupabaseAuthGateState extends State<SupabaseAuthGate> {
   @override
   Widget build(BuildContext context) {
     if (_hasSession) {
-      return SupabaseHomeScreen(
+      return HomeScreen(
         authService: widget.authService,
         repository: widget.repository,
       );
     }
-    return SupabaseLoginScreen(authService: widget.authService);
+    return LoginScreen(authService: widget.authService);
   }
 }
 
-class SupabaseLoginScreen extends StatefulWidget {
+class LoginScreen extends StatefulWidget {
   final JpayAuthService authService;
 
-  const SupabaseLoginScreen({super.key, required this.authService});
+  const LoginScreen({super.key, required this.authService});
 
   @override
-  State<SupabaseLoginScreen> createState() => _SupabaseLoginScreenState();
+  State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _SupabaseLoginScreenState extends State<SupabaseLoginScreen> {
+class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;

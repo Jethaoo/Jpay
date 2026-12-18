@@ -15,16 +15,16 @@ import 'person_detail_screen.dart';
 import 'receipt_inbox.dart';
 import 'scan_split_screen.dart';
 import 'services/jpay_auth_service.dart';
-import 'supabase_profile_screen.dart';
+import 'profile_screen.dart';
 import 'widgets/app_ui.dart';
 import 'widgets/group_name_dialog.dart';
 
-class SupabaseHomeScreen extends StatefulWidget {
+class HomeScreen extends StatefulWidget {
   final JpayRepository? repository;
   final JpayAuthService? authService;
   final String? userEmail;
 
-  const SupabaseHomeScreen({
+  const HomeScreen({
     super.key,
     this.repository,
     this.authService,
@@ -32,10 +32,10 @@ class SupabaseHomeScreen extends StatefulWidget {
   });
 
   @override
-  State<SupabaseHomeScreen> createState() => _SupabaseHomeScreenState();
+  State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
+class _HomeScreenState extends State<HomeScreen> {
   late final JpayRepository _repository;
   final _searchController = TextEditingController();
   final Set<String> _hiddenGroupIds = {};
@@ -183,7 +183,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => SupabaseProfileScreen(
+        builder: (_) => ProfileScreen(
           repository: _repository,
           authService: widget.authService,
         ),
@@ -412,7 +412,7 @@ class _SupabaseHomeScreenState extends State<SupabaseHomeScreen> {
         ),
       ),
       body: _tab == 3
-          ? SupabaseProfileScreen(
+          ? ProfileScreen(
               repository: _repository,
               authService: widget.authService,
               embedded: true,

@@ -6,7 +6,7 @@ import 'package:jpay/app_theme.dart';
 import 'package:jpay/backend/backend_models.dart';
 import 'package:jpay/backend/jpay_repository.dart';
 import 'package:jpay/services/jpay_auth_service.dart';
-import 'package:jpay/supabase_app.dart';
+import 'package:jpay/jpay_app.dart';
 
 class _FakeAuthService implements JpayAuthService {
   final controller = StreamController<JpayAuthState>.broadcast();
@@ -84,7 +84,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
-        home: SupabaseLoginScreen(authService: auth),
+        home: LoginScreen(authService: auth),
       ),
     );
 
@@ -103,7 +103,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
-        home: SupabaseLoginScreen(authService: auth),
+        home: LoginScreen(authService: auth),
       ),
     );
 
@@ -143,10 +143,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
-        home: SupabaseAuthGate(
-          authService: auth,
-          repository: _FakeRepository(),
-        ),
+        home: AuthGate(authService: auth, repository: _FakeRepository()),
       ),
     );
     expect(find.text('Log In'), findsOneWidget);

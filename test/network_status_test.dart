@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jpay/backend/d1_jpay_repository.dart';
@@ -22,18 +21,6 @@ void main() {
     expect(
       NetworkStatus.isOfflineResult(const [ConnectivityResult.wifi]),
       isFalse,
-    );
-  });
-
-  test('turns Firebase unavailable errors into an offline action message', () {
-    final message = networkAwareErrorMessage(
-      FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
-      action: 'save this expense',
-    );
-
-    expect(
-      message,
-      "You're offline. Connect to the internet to save this expense.",
     );
   });
 

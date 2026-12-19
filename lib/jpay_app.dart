@@ -9,6 +9,7 @@ import 'network_status.dart';
 import 'services/jpay_auth_service.dart';
 import 'home_screen.dart';
 import 'widgets/app_ui.dart';
+import 'widgets/jpay_logo.dart';
 
 Future<void> runJpay() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -234,18 +235,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: AutofillGroup(
                   child: Column(
                     children: [
-                      Semantics(
-                        image: true,
-                        label: 'Jpay logo',
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(AppRadius.hero),
-                          child: Image.asset(
-                            'assets/branding/jpay_app_icon_1024.png',
-                            width: 92,
-                            height: 92,
-                          ),
-                        ),
-                      ),
+                      const JpayLogo(),
                       const SizedBox(height: AppSpacing.lg),
                       Text(
                         'Jpay',

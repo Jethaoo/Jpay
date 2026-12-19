@@ -15,6 +15,7 @@ import 'network_status.dart';
 import 'receipt_inbox.dart';
 import 'services/receipt_scanner.dart';
 import 'widgets/app_ui.dart';
+import 'widgets/receipt_viewer.dart';
 
 const meParticipantId = 'me';
 
@@ -1680,19 +1681,7 @@ class _ReceiptPreview extends StatelessWidget {
       padding: EdgeInsets.zero,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (context) => Dialog.fullscreen(
-            child: Scaffold(
-              appBar: AppBar(title: const Text('Receipt')),
-              body: InteractiveViewer(
-                minScale: 0.5,
-                maxScale: 5,
-                child: Center(child: _image(provider)),
-              ),
-            ),
-          ),
-        ),
+        onTap: () => showReceiptViewer(context, provider),
         child: Row(
           children: [
             ClipRRect(

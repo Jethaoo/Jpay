@@ -131,7 +131,7 @@ abstract final class AppTheme {
   static ThemeData get light => _buildTheme(Brightness.light);
 
   static ThemeData _buildTheme(Brightness brightness) {
-    final baseTextTheme = GoogleFonts.interTextTheme(
+    final baseTextTheme = GoogleFonts.spaceGroteskTextTheme(
       (brightness == Brightness.dark
               ? ThemeData.dark(useMaterial3: true)
               : ThemeData.light(useMaterial3: true))
@@ -170,7 +170,7 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        titleTextStyle: GoogleFonts.inter(
+        titleTextStyle: GoogleFonts.spaceGrotesk(
           fontSize: 20,
           fontWeight: FontWeight.w700,
           color: AppPalette.label,

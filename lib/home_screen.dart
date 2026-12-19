@@ -340,7 +340,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Text(
               'Jpay',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.spaceGrotesk(
                 fontWeight: FontWeight.w800,
                 fontSize: 22,
                 letterSpacing: -0.5,
@@ -766,7 +766,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: Text(
               'People who owe you',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.spaceGrotesk(
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
                 letterSpacing: -0.3,
@@ -858,7 +858,7 @@ class _HomeScreenState extends State<HomeScreen> {
       const SizedBox(height: 24),
       Text(
         title,
-        style: GoogleFonts.inter(
+        style: GoogleFonts.spaceGrotesk(
           fontSize: 18,
           fontWeight: FontWeight.w600,
           letterSpacing: -0.3,
@@ -1066,7 +1066,7 @@ class _GroupCard extends StatelessWidget {
                         group.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.spaceGrotesk(
                           fontWeight: FontWeight.w600,
                           fontSize: 16,
                           letterSpacing: -0.2,

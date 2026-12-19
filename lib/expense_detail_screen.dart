@@ -8,6 +8,7 @@ import 'network_status.dart';
 import 'receipt_inbox.dart';
 import 'scan_split_screen.dart';
 import 'widgets/app_ui.dart';
+import 'widgets/receipt_viewer.dart';
 
 String _rm(double amount) => 'RM ${amount.toStringAsFixed(2)}';
 String _date(DateTime date) => formatDate(date);
@@ -445,14 +446,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                 ),
                 if (_proofUrl != null) ...[
                   const SizedBox(height: 16),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: Image.network(
-                      _proofUrl!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                    ),
-                  ),
+                  _ReceiptPhoto(url: _proofUrl!),
                 ],
                 if (extraction != null && extraction.items.isNotEmpty) ...[
                   const SizedBox(height: 20),
@@ -563,6 +557,78 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                   ),
               ],
             ),
+    );
+  }
+}
+
+/// The receipt photo on the detail page: tap to view it full screen and
+/// zoom in. A tall receipt is shown from the top, cropped to a preview.
+class _ReceiptPhoto extends StatelessWidget {
+  final String url;
+
+  const _ReceiptPhoto({required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    final image = NetworkImage(url);
+    return Semantics(
+      button: true,
+      label: 'Receipt photo. Open full screen to zoom',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Material(
+          color: AppPalette.surfaceElevated,
+          child: InkWell(
+            onTap: () => showReceiptViewer(context, image),
+            child: Stack(
+              children: [
+                SizedBox(
+                  height: 280,
+                  width: double.infinity,
+                  child: Image(
+                    image: image,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.topCenter,
+                    errorBuilder: (_, _, _) => Center(
+                      child: Text(
+                        "Couldn't load the receipt photo.",
+                        style: TextStyle(color: AppPalette.secondaryLabel),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 12,
+                  bottom: 12,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.zoom_in, size: 18, color: Colors.white),
+                          SizedBox(width: 6),
+                          Text(
+                            'Tap to view',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
